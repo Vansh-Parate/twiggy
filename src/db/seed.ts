@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
 import { pathToFileURL } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 import { dishes, restaurants } from "./schema.js";
 import { loadSeedData } from "./seed-data.js";
+
+if (existsSync(".env")) loadEnvFile(".env");
 
 const batchSize = 100;
 
