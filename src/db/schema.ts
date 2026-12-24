@@ -1,0 +1,162 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  doublePrecision,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const diet = pgEnum("diet", ["veg", "jain", "eggetarian", "nonveg"]);
+export const vegType = pgEnum("veg_type", ["veg", "egg", "nonveg"]);
+export const orderStatus = pgEnum("order_status", [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+  "CANCELLED",
+]);
+
+export const restaurants = pgTable("restaurants", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  city: text("city").notNull(),
+  cuisine: text("cuisine").notNull(),
+  // Stored for dataset fidelity. Never select this in a tool response.
+  description: text("description").notNull(),
+  latitude: doublePrecision("latitude").notNull(),
+  longitude: doublePrecision("longitude").notNull(),
+  rating: real("rating").notNull(),
+  openHours: text("open_hours").notNull(),
+  isOpen: boolean("is_open").notNull(),
+  priceBand: integer("price_band").notNull(),
+}, (table) => [
+  index("restaurants_city_idx").on(table.city),
+]);
+
+export const dishes = pgTable("dishes", {
+  id: text("id").primaryKey(),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id),
+  name: text("name").notNull(),
+  vegType: vegType("veg_type").notNull(),
+  jainFriendly: boolean("jain_friendly").notNull(),
+  spiceLevel: integer("spice_level").notNull(),
+  allergens: text("allergens").array().notNull(),
+  priceRupees: integer("price_rupees").notNull(),
+  prepMinutes: integer("prep_minutes").notNull(),
+  rating: real("rating").notNull(),
+}, (table) => [
+  index("dishes_restaurant_idx").on(table.restaurantId),
+  check("dishes_spice_range", sql`${table.spiceLevel} between 0 and 5`),
+  check("dishes_price_positive", sql`${table.priceRupees} > 0`),
+  check("dishes_prep_positive", sql`${table.prepMinutes} > 0`),
+]);
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").unique(),
+  passwordHash: text("password_hash"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const profiles = pgTable("profiles", {
+  userId: uuid("user_id").primaryKey().references(() => users.id),
+  city: text("city").notNull(),
+  address: text("address"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  diet: diet("diet").notNull(),
+  allergens: text("allergens").array().notNull().default(sql`'{}'::text[]`),
+  defaultBudgetRupees: integer("default_budget_rupees").notNull().default(500),
+}, (table) => [
+  check("profiles_budget_nonnegative", sql`${table.defaultBudgetRupees} >= 0`),
+  check("profiles_coordinates_together", sql`(${table.latitude} is null) = (${table.longitude} is null)`),
+]);
+
+export const authTokens = pgTable("auth_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("auth_tokens_user_idx").on(table.userId),
+]);
+
+// One current cart per user. Orders retain immutable line items after checkout.
+export const carts = pgTable("carts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().unique().references(() => users.id),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const cartItems = pgTable("cart_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  cartId: uuid("cart_id").notNull().references(() => carts.id, { onDelete: "cascade" }),
+  dishId: text("dish_id").notNull().references(() => dishes.id),
+  quantity: integer("quantity").notNull(),
+}, (table) => [
+  uniqueIndex("cart_items_cart_dish_unique").on(table.cartId, table.dishId),
+  check("cart_items_quantity_positive", sql`${table.quantity} > 0`),
+]);
+
+export const orders = pgTable("orders", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  status: orderStatus("status").notNull().default("PLACED"),
+  totalRupees: integer("total_rupees").notNull(),
+  destinationCity: text("destination_city").notNull(),
+  deliveryAddress: text("delivery_address"),
+  destinationLatitude: doublePrecision("destination_latitude").notNull(),
+  destinationLongitude: doublePrecision("destination_longitude").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("orders_user_created_idx").on(table.userId, table.createdAt),
+  check("orders_total_nonnegative", sql`${table.totalRupees} >= 0`),
+]);
+
+export const orderItems = pgTable("order_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orderId: uuid("order_id").notNull().references(() => orders.id),
+  dishId: text("dish_id").notNull().references(() => dishes.id),
+  dishName: text("dish_name").notNull(),
+  unitPriceRupees: integer("unit_price_rupees").notNull(),
+  quantity: integer("quantity").notNull(),
+}, (table) => [
+  index("order_items_order_idx").on(table.orderId),
+  check("order_items_price_nonnegative", sql`${table.unitPriceRupees} >= 0`),
+  check("order_items_quantity_positive", sql`${table.quantity} > 0`),
+]);
+
+export const orderStatusEvents = pgTable("order_status_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  orderId: uuid("order_id").notNull().references(() => orders.id),
+  status: orderStatus("status").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("order_status_events_order_time_idx").on(table.orderId, table.occurredAt),
+]);
+
+export const confirmations = pgTable("confirmations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  cartId: uuid("cart_id").notNull().references(() => carts.id),
+  cartVersion: integer("cart_version").notNull(),
+  totalRupees: integer("total_rupees").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("confirmations_user_idx").on(table.userId),
+  check("confirmations_total_nonnegative", sql`${table.totalRupees} >= 0`),
+]);
