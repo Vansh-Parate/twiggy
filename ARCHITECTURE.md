@@ -44,3 +44,15 @@
 - **What:** Permit cancellation only in `PLACED` and `ACCEPTED`, as the user decided. Use database-backed Vitest tests in a uniquely named temporary schema, including a parallel placement test.
 - **Why:** Kitchen preparation is the cutoff the user chose. The temporary schema exercises PostgreSQL locking without altering catalog or orders in the application's schema.
 - **Rejected:** Cancellation during `PREPARING` or later; mocking away the database transaction in the concurrency test.
+
+## Phase 3: Accounts, sessions, and REST
+
+- **What:** Use Express 5 route handlers as thin adapters to the commerce and identity domain services. Store passwords as salted scrypt hashes. Store random session and MCP bearer credentials as SHA-256 hashes, with a token kind and expiry. Use an HttpOnly, SameSite=Strict session cookie, Secure in production. Reject cross-origin mutating browser requests unless `WEB_ORIGIN` permits the origin.
+- **Why:** Both credentials survive restarts and can be revoked without exposing raw values in the database. The domain remains the sole place for food and order rules. Express 5 forwards rejected async handlers to the error handler.
+- **Rejected:** Storing plaintext passwords or tokens; putting diet or order decisions in route handlers; accepting cookies without origin controls.
+
+## Phase 3: Eval tokens and simulator recovery
+
+- **What:** `POST /api/eval/token` creates a fresh city-only user and hashed MCP bearer token, returning only `{ "token": "..." }`. PostgreSQL rate-limit counters are keyed by a hash of the client IP. The simulator derives due transitions from saved `orders.updated_at`, writes one status-event row per transition, and emits each committed change to in-process listeners. It runs a catch-up pass on startup.
+- **Why:** The eval contract has no address, and city coordinates already provide the ETA fallback. Persistent counters and order timestamps survive server restarts. Row locks serialize simulator and cancellation changes.
+- **Rejected:** Reusing a shared eval user; storing raw IPs; timers held only in memory; advancing an order without recording every intermediate status event.

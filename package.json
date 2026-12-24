@@ -7,19 +7,24 @@
     "test": "vitest run --testTimeout 15000",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "start": "tsx src/server.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.44.0",
+    "express": "^5.0.0",
     "pg": "^8.16.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/express": "^5.0.0",
     "@types/pg": "^8.15.0",
     "drizzle-kit": "^0.31.0",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0",
+    "supertest": "^7.0.0",
+    "@types/supertest": "^6.0.0",
     "vitest": "^3.0.0"
   }
 }

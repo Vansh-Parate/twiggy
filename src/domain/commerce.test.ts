@@ -321,5 +321,33 @@ describe("orders", () => {
     await expect(service.advanceOrderStatus(order.id))
       .rejects.toMatchObject({ code: "ORDER_STATUS_FINAL" });
   });
+
+  it("recovers due transitions after a service restart and emits each event", async () => {
+    let current = new Date("2026-12-23T12:00:00.000Z");
+    const firstInstance = createCommerceService(pool, {
+      now: () => current,
+      statusIntervalMs: 1000,
+    });
+    await firstInstance.addToCart(user, "D0001", 1);
+    const preview = await firstInstance.previewOrder(user, {});
+    const order = await firstInstance.placeOrder(user, { confirmationId: preview.confirmationId });
+
+    current = new Date(current.getTime() + 3500);
+    const restarted = createCommerceService(pool, {
+      now: () => current,
+      statusIntervalMs: 1000,
+    });
+    const emitted: string[] = [];
+    const unsubscribe = restarted.onStatusChange((event) => emitted.push(event.status));
+    expect(await restarted.advanceDueOrders()).toBe(3);
+    expect((await restarted.trackOrder(user, order.id)).status).toBe("OUT_FOR_DELIVERY");
+    current = new Date(current.getTime() + 2000);
+    expect(await restarted.advanceDueOrders()).toBe(1);
+    expect(await restarted.advanceDueOrders()).toBe(0);
+    expect((await restarted.trackOrder(user, order.id)).events.map((event) => event.status))
+      .toEqual(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+    expect(emitted).toEqual(["ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
+    unsubscribe();
+  });
 });
 

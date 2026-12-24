@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { EventEmitter } from "node:events";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { z } from "zod";
@@ -116,13 +117,28 @@ export function createCommerceService(
     now?: () => Date;
     citySpeedKmh?: number;
     enforceOpenHours?: boolean;
+    statusIntervalMs?: number;
   } = {},
 ) {
   const db = drizzle({ client: pool });
+  const statusEvents = new EventEmitter();
   const clock = options.now ?? (() => new Date());
   const speed = options.citySpeedKmh ?? Number(process.env.CITY_SPEED_KMH ?? 20);
   const enforceHours = options.enforceOpenHours ?? process.env.ENFORCE_OPEN_HOURS === "true";
+  const statusIntervalMs = options.statusIntervalMs ?? Number(process.env.ORDER_STATUS_INTERVAL_MS ?? 60_000);
   if (!Number.isFinite(speed) || speed <= 0) throw new Error("CITY_SPEED_KMH must be positive");
+  if (!Number.isInteger(statusIntervalMs) || statusIntervalMs <= 0) {
+    throw new Error("ORDER_STATUS_INTERVAL_MS must be a positive integer");
+  }
+
+  function emitStatus(orderId: string, userId: string, status: string) {
+    statusEvents.emit("status", { orderId, userId, status });
+  }
+
+  function onStatusChange(listener: (event: { orderId: string; userId: string; status: string }) => void) {
+    statusEvents.on("status", listener);
+    return () => statusEvents.off("status", listener);
+  }
 
   async function getProfile(userId: string) {
     const [profile] = await db.select().from(profiles).where(eq(profiles.userId, userId));
@@ -415,7 +431,7 @@ export function createCommerceService(
 
   async function placeOrder(userId: string, input: { confirmationId: string; confirmHighValue?: boolean }) {
     const { confirmationId, confirmHighValue } = parseInput(placeSchema, input);
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [confirmation] = await tx.select().from(confirmations)
         .where(eq(confirmations.id, confirmationId)).for("update");
       if (!confirmation || confirmation.userId !== userId) {
@@ -462,6 +478,8 @@ export function createCommerceService(
       await tx.update(carts).set({ version: cart.version + 1, updatedAt: clock() }).where(eq(carts.id, cart.id));
       return { id: order.id, status: order.status, totalRupees: order.totalRupees };
     });
+    emitStatus(result.id, userId, result.status);
+    return result;
   }
 
   async function trackOrder(userId: string, orderId: string) {
@@ -477,7 +495,7 @@ export function createCommerceService(
   }
 
   async function cancelOrder(userId: string, orderId: string) {
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders)
         .where(and(eq(orders.id, orderId), eq(orders.userId, userId))).for("update");
       if (!order) throw new DomainError("ORDER_NOT_FOUND", "Order not found");
@@ -488,6 +506,8 @@ export function createCommerceService(
       await tx.insert(orderStatusEvents).values({ orderId, status: "CANCELLED", occurredAt: clock() });
       return { id: order.id, status: "CANCELLED" as const };
     });
+    emitStatus(result.id, userId, result.status);
+    return result;
   }
 
   async function advanceOrderStatus(orderId: string) {
@@ -497,15 +517,58 @@ export function createCommerceService(
       PREPARING: "OUT_FOR_DELIVERY",
       OUT_FOR_DELIVERY: "DELIVERED",
     } as const;
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
       if (!order) throw new DomainError("ORDER_NOT_FOUND", "Order not found");
       const status = next[order.status as keyof typeof next];
       if (!status) throw new DomainError("ORDER_STATUS_FINAL", "Order status is final");
       await tx.update(orders).set({ status, updatedAt: clock() }).where(eq(orders.id, orderId));
       await tx.insert(orderStatusEvents).values({ orderId, status, occurredAt: clock() });
-      return { id: orderId, status };
+      return { id: orderId, userId: order.userId, status };
     });
+    emitStatus(result.id, result.userId, result.status);
+    return { id: result.id, status: result.status };
+  }
+
+  async function advanceDueOrders() {
+    const active = await db.select({ id: orders.id }).from(orders)
+      .where(inArray(orders.status, ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]));
+    const next = {
+      PLACED: "ACCEPTED",
+      ACCEPTED: "PREPARING",
+      PREPARING: "OUT_FOR_DELIVERY",
+      OUT_FOR_DELIVERY: "DELIVERED",
+    } as const;
+    let advanced = 0;
+    const now = clock();
+    for (const { id } of active) {
+      const changes = await db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
+        if (!order) return [];
+        const events: Array<{ status: (typeof orders.$inferSelect)["status"]; occurredAt: Date }> = [];
+        let status = order.status;
+        let time = order.updatedAt;
+        while (status in next && now.getTime() - time.getTime() >= statusIntervalMs) {
+          time = new Date(time.getTime() + statusIntervalMs);
+          status = next[status as keyof typeof next];
+          events.push({ status, occurredAt: time });
+        }
+        if (events.length) {
+          await tx.update(orders).set({ status, updatedAt: time }).where(eq(orders.id, id));
+          await tx.insert(orderStatusEvents).values(events.map((event) => ({
+            orderId: id,
+            status: event.status,
+            occurredAt: event.occurredAt,
+          })));
+        }
+        return events.map((event) => ({ ...event, userId: order.userId }));
+      });
+      for (const event of changes) {
+        emitStatus(id, event.userId, event.status);
+        advanced++;
+      }
+    }
+    return advanced;
   }
 
   return {
@@ -519,5 +582,7 @@ export function createCommerceService(
     trackOrder,
     cancelOrder,
     advanceOrderStatus,
+    advanceDueOrders,
+    onStatusChange,
   };
 }

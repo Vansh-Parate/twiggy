@@ -16,6 +16,7 @@ import {
 
 export const diet = pgEnum("diet", ["veg", "jain", "eggetarian", "nonveg"]);
 export const vegType = pgEnum("veg_type", ["veg", "egg", "nonveg"]);
+export const tokenKind = pgEnum("token_kind", ["session", "mcp"]);
 export const orderStatus = pgEnum("order_status", [
   "PLACED",
   "ACCEPTED",
@@ -85,6 +86,7 @@ export const authTokens = pgTable("auth_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id),
   tokenHash: text("token_hash").notNull().unique(),
+  kind: tokenKind("kind").notNull().default("mcp"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
@@ -97,6 +99,12 @@ export const carts = pgTable("carts", {
   userId: uuid("user_id").notNull().unique().references(() => users.id),
   version: integer("version").notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  count: integer("count").notNull(),
 });
 
 export const cartItems = pgTable("cart_items", {
