@@ -285,6 +285,8 @@ export function createCommerceService(
         id: dish.id,
         restaurantId: restaurant.id,
         restaurantName: restaurant.name,
+        restaurantCuisine: restaurant.cuisine,
+        restaurantRating: restaurant.rating,
         name: dish.name,
         vegType: dish.vegType,
         jainFriendly: dish.jainFriendly,
@@ -301,6 +303,8 @@ export function createCommerceService(
     const profile = await getProfile(userId);
     const restaurant = await getRestaurant(restaurantId);
     const rows = await db.select().from(dishes).where(eq(dishes.restaurantId, restaurantId));
+    const restaurantClosed = !restaurant.isOpen
+      || (enforceHours && !isWithinHours(restaurant.openHours, clock()));
     return {
       restaurant: {
         id: restaurant.id,
@@ -310,8 +314,16 @@ export function createCommerceService(
         rating: restaurant.rating,
         isOpen: restaurant.isOpen,
       },
-      dishes: rows.filter((dish) => dietAllows(profile, dish) && !hasAllergen(profile, dish))
-        .map((dish) => ({
+      dishes: rows.map((dish) => {
+        const unsafeReasons: string[] = [];
+        if (restaurantClosed) unsafeReasons.push("Restaurant is closed");
+        if (!dietAllows(profile, dish)) unsafeReasons.push(`Does not match your ${profile.diet} diet`);
+        for (const allergen of dish.allergens) {
+          if (profile.allergens.some((blocked) => blocked.toLowerCase() === allergen.toLowerCase())) {
+            unsafeReasons.push(`Contains your allergen: ${allergen}`);
+          }
+        }
+        return {
           id: dish.id,
           name: dish.name,
           vegType: dish.vegType,
@@ -321,12 +333,16 @@ export function createCommerceService(
           priceRupees: dish.priceRupees,
           prepMinutes: dish.prepMinutes,
           rating: dish.rating,
-        })),
+          canAdd: unsafeReasons.length === 0,
+          unsafeReasons,
+        };
+      }),
     };
   }
 
   async function addToCart(userId: string, dishId: string, quantity: number) {
-    parseInput(z.number().int().positive(), quantity);
+    parseInput(z.number().int().nonnegative(), quantity);
+    if (quantity === 0) return setCartItemQuantity(userId, dishId, 0);
     const profile = await getProfile(userId);
     const dish = await getDish(dishId);
     const restaurant = await getRestaurant(dish.restaurantId);

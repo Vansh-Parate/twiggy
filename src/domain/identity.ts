@@ -173,6 +173,19 @@ export function createIdentityService(pool: Pool, options: { now?: () => Date } 
     return row?.userId ?? null;
   }
 
+  async function verifyMcpToken(token: string) {
+    if (!/^tg_[A-Za-z0-9_-]{43}$/.test(token)) return null;
+    const [row] = await db.select({
+      userId: authTokens.userId,
+      expiresAt: authTokens.expiresAt,
+    }).from(authTokens).where(and(
+      eq(authTokens.tokenHash, tokenHash(token)),
+      eq(authTokens.kind, "mcp"),
+      gt(authTokens.expiresAt, clock()),
+    ));
+    return row ?? null;
+  }
+
   async function revokeToken(token: string) {
     await db.delete(authTokens).where(eq(authTokens.tokenHash, tokenHash(token)));
   }
@@ -219,6 +232,7 @@ export function createIdentityService(pool: Pool, options: { now?: () => Date } 
     login,
     createEvalToken,
     resolveToken,
+    verifyMcpToken,
     revokeToken,
     issueMcpToken,
     getProfile,

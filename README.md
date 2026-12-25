@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-The repository contains the PostgreSQL schema, dataset seed, commerce domain service, and Express REST API. The MCP and web adapters will be added in later phases.
+The repository contains the PostgreSQL schema, dataset seed, commerce domain service, Express REST API, and MCP server. The web app will be added in a later phase.
 
 ## Database setup
 
@@ -41,6 +41,43 @@ The response is exactly `{"token":"..."}`. Each call creates a fresh user. Send 
 
 ## Domain rules
 
-`src/domain/commerce.ts` exports `createCommerceService(pool)`. Its methods take a user id supplied by a future authentication adapter. Search returns safe dish and restaurant fields with an ETA based on restaurant-to-destination haversine distance, 20 km/h by default. Set `CITY_SPEED_KMH` to change that assumption. `is_open` is always enforced; set `ENFORCE_OPEN_HOURS=true` to also enforce the restaurant's schedule in India local time.
+`src/domain/commerce.ts` exports `createCommerceService(pool)`. Its methods take a user id supplied by the authenticated REST or MCP adapter. Search returns safe dish and restaurant fields with an ETA based on restaurant-to-destination haversine distance, 20 km/h by default. Set `CITY_SPEED_KMH` to change that assumption. `is_open` is always enforced; set `ENFORCE_OPEN_HOURS=true` to also enforce the restaurant's schedule in India local time.
 
 The cart holds dishes from one restaurant. Preview rechecks the cart and produces a ten-minute confirmation. Placement rechecks again and consumes the confirmation in the order transaction. Orders above ₹2,000 require a separate high-value flag. Cancellation is allowed while an order is `PLACED` or `ACCEPTED`.
+
+## MCP tools and walkthrough
+
+The same Express service exposes Streamable HTTP at `http://127.0.0.1:3000/mcp`. It requires a valid per-user MCP bearer token on every request. Use the eval token command below for a disposable test account, or sign up through REST and call `POST /api/tokens/mcp` for your own account. `MCP_ALLOWED_HOSTS` can add comma-separated hostnames when serving behind a named host; loopback hosts work by default.
+
+The server exposes exactly `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`. Search and menu omit restaurant descriptions. Menu marks each dish with `can_add` and `unsafe_reasons`. Business rule failures return a code and readable message as MCP tool errors. `add_to_cart` with a positive quantity adds units; `quantity: 0` removes that dish. Preview accepts `max_total` as a spending ceiling, then returns a one-use `confirmation_id`. Ask the user before calling `place_order`; an order above ₹2,000 also needs `confirm_high_value: true` after a separate confirmation.
+
+In PowerShell, start the service in one terminal with `npm start`. In another, get a token:
+
+```powershell
+$twiggyToken = (Invoke-RestMethod -Method Post -Uri http://127.0.0.1:3000/api/eval/token -ContentType 'application/json' -Body '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}').token
+```
+
+For [MCP Inspector](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector), use Node 22.23.4 or newer (or another version listed in its current requirements). Launch its web client with the HTTP URL and bearer header:
+
+```powershell
+npx @modelcontextprotocol/inspector --server-url http://127.0.0.1:3000/mcp --transport http --header "Authorization: Bearer $twiggyToken"
+```
+
+Open the URL printed by Inspector. Connect, inspect the eight tools, call `get_menu` with a restaurant id returned by `search_restaurants`, then try `add_to_cart`, `view_cart`, `preview_order`, `place_order`, and `track_order`. Try an unsafe dish to see a tool error, and try `quantity: 0` to remove a dish. Inspector's [configuration guide](https://modelcontextprotocol.io/docs/2026-07-28/tools/inspector/configuration) documents `--header`; avoid saving a bearer header in its catalog because headers are stored there as plain text.
+
+For [Cursor](https://cursor.com/guides/coding-agent-mcp), add this server to your private user MCP configuration (on Windows, `%USERPROFILE%\.cursor\mcp.json`) and replace `<your token>` with a token from the command above:
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer <your token>"
+      }
+    }
+  }
+}
+```
+
+In Cursor Settings → MCP, connect `twiggy-genie` and confirm the eight tools appear. Keep the token in the private user configuration, not in a committed project file. A new eval token creates a new empty user, so use the same token throughout one order walkthrough. The automated MCP test uses the official SDK client and a real eval token against an ephemeral local HTTP server; Inspector and Cursor are manual checks.

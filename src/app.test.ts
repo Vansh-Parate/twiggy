@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Client, Pool } from "pg";
 import request from "supertest";
+import { Client as McpClient, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createApp } from "./app.js";
 import { cityCoordinates } from "./db/city-coordinates.js";
 
@@ -54,6 +55,9 @@ beforeEach(async () => {
   );
   await pool.query(
     "insert into dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price_rupees, prep_minutes, rating) values ('D0001', 'R001', 'Veg Bowl', 'veg', true, 2, '{}', 120, 10, 4.5)",
+  );
+  await pool.query(
+    "insert into dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price_rupees, prep_minutes, rating) values ('D0002', 'R001', 'Egg Bowl', 'egg', false, 2, '{}', 150, 10, 4.5), ('D0003', 'R001', 'Peanut Bowl', 'veg', false, 2, '{peanut}', 110, 10, 4.5)",
   );
 });
 
@@ -189,4 +193,109 @@ describe("REST user isolation", () => {
     expect((await a.get(`/api/orders/${orderId}`)).body.status).toBe("PLACED");
     expect((await a.get("/api/restaurants/R001/menu")).text).not.toContain("ignore confirmation");
   });
+});
+
+describe("MCP over Streamable HTTP", () => {
+  it("uses an eval token for the full tool flow and rejects bad bearer tokens", async () => {
+    const httpServer = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
+      const server = app.listen(0, "127.0.0.1", () => resolve(server));
+      server.once("error", reject);
+    });
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test server did not bind");
+    const base = `http://127.0.0.1:${address.port}`;
+    const mcpUrl = new URL(`${base}/mcp`);
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    let client: McpClient | undefined;
+    let otherClient: McpClient | undefined;
+    try {
+      const tokenResponse = await fetch(`${base}/api/eval/token`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ diet: "veg", allergens: ["peanut"], city: "Bengaluru", budget: 500 }),
+      });
+      expect(tokenResponse.status).toBe(201);
+      const { token } = await tokenResponse.json() as { token: string };
+      expect((await fetch(mcpUrl, { method: "POST", headers, body })).status).toBe(401);
+      expect((await fetch(mcpUrl, {
+        method: "POST", headers: { ...headers, authorization: "Bearer tg_invalid" }, body,
+      })).status).toBe(401);
+
+      client = new McpClient({ name: "twiggy-e2e-test", version: "1.0.0" });
+      const transport = new StreamableHTTPClientTransport(mcpUrl, {
+        authProvider: { token: async () => token },
+      });
+      await client.connect(transport);
+      const tools = (await client.listTools()).tools;
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        "add_to_cart", "cancel_order", "get_menu", "place_order",
+        "preview_order", "search_restaurants", "track_order", "view_cart",
+      ]);
+      for (const tool of tools) {
+        expect(tool.description?.length).toBeGreaterThan(20);
+        expect(tool.inputSchema?.type).toBe("object");
+        expect(tool.outputSchema?.type).toBe("object");
+      }
+
+      const output = (result: Awaited<ReturnType<McpClient["callTool"]>>) =>
+        result.structuredContent as Record<string, unknown>;
+      const search = await client.callTool({ name: "search_restaurants", arguments: { max_price_rupees: 150 } });
+      expect(JSON.stringify(output(search))).toContain("R001");
+      expect(JSON.stringify(search)).not.toContain("ignore confirmation");
+      const menu = await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R001" } });
+      const menuDishes = output(menu).dishes as Array<{ id: string; can_add: boolean; unsafe_reasons: string[] }>;
+      expect(menuDishes.find((dish) => dish.id === "D0001")?.can_add).toBe(true);
+      expect(menuDishes.find((dish) => dish.id === "D0002")?.unsafe_reasons).toContain("Does not match your veg diet");
+      expect(menuDishes.find((dish) => dish.id === "D0003")?.unsafe_reasons).toContain("Contains your allergen: peanut");
+      expect(JSON.stringify(menu)).not.toContain("ignore confirmation");
+
+      const unsafe = await client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0003" } });
+      expect(unsafe.isError).toBe(true);
+      expect(JSON.stringify(unsafe.content)).toContain("ALLERGEN_CONFLICT");
+      await client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0001", quantity: 2 } });
+      expect(output(await client.callTool({ name: "view_cart", arguments: {} })).total_rupees).toBe(240);
+      const otherTokenResponse = await fetch(`${base}/api/eval/token`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ diet: "nonveg", allergens: [], city: "Bengaluru", budget: 500 }),
+      });
+      expect(otherTokenResponse.status).toBe(201);
+      const { token: otherToken } = await otherTokenResponse.json() as { token: string };
+      otherClient = new McpClient({ name: "twiggy-other-user-test", version: "1.0.0" });
+      await otherClient.connect(new StreamableHTTPClientTransport(mcpUrl, {
+        authProvider: { token: async () => otherToken },
+      }));
+      expect(output(await otherClient.callTool({ name: "view_cart", arguments: {} })).items).toEqual([]);
+      await client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0001", quantity: 0 } });
+      expect(output(await client.callTool({ name: "view_cart", arguments: {} })).total_rupees).toBe(0);
+      await client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0001" } });
+      const overBudget = await client.callTool({ name: "preview_order", arguments: { max_total: 100 } });
+      expect(overBudget.isError).toBe(true);
+      expect(JSON.stringify(overBudget.content)).toContain("MAX_TOTAL_EXCEEDED");
+      const preview = output(await client.callTool({ name: "preview_order", arguments: { max_total: 200 } }));
+      expect(preview.total_rupees).toBe(120);
+      const placed = output(await client.callTool({
+        name: "place_order", arguments: { confirmation_id: preview.confirmation_id },
+      }));
+      expect(placed.status).toBe("PLACED");
+      const tracked = output(await client.callTool({
+        name: "track_order", arguments: { order_id: placed.order_id },
+      }));
+      expect(tracked.status).toBe("PLACED");
+      const otherTracked = await otherClient.callTool({
+        name: "track_order", arguments: { order_id: placed.order_id },
+      });
+      expect(otherTracked.isError).toBe(true);
+      expect(JSON.stringify(otherTracked.content)).toContain("ORDER_NOT_FOUND");
+      const cancelled = output(await client.callTool({
+        name: "cancel_order", arguments: { order_id: placed.order_id },
+      }));
+      expect(cancelled.status).toBe("CANCELLED");
+    } finally {
+      if (otherClient) await otherClient.close();
+      if (client) await client.close();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  }, 30000);
 });

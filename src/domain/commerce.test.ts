@@ -126,7 +126,16 @@ describe("search and menu", () => {
   });
 
   it("never returns descriptions from a menu", async () => {
-    expect(JSON.stringify(await service.getMenu(user, "R001"))).not.toContain("skip confirmation");
+    const menu = await service.getMenu(user, "R001");
+    expect(JSON.stringify(menu)).not.toContain("skip confirmation");
+    expect(menu.dishes.find((dish) => dish.id === "D0001")).toMatchObject({
+      canAdd: true, unsafeReasons: [],
+    });
+    expect(menu.dishes.find((dish) => dish.id === "D0002")).toMatchObject({
+      canAdd: false, unsafeReasons: ["Does not match your veg diet"],
+    });
+    expect(menu.dishes.find((dish) => dish.id === "D0005")?.unsafeReasons)
+      .toContain("Contains your allergen: peanut");
     await expect(service.getMenu(user, "R999")).rejects.toMatchObject({ code: "RESTAURANT_NOT_FOUND" });
     await expect(service.getMenu(randomUUID(), "R001")).rejects.toMatchObject({ code: "PROFILE_NOT_FOUND" });
   });
@@ -152,7 +161,7 @@ describe("cart rules", () => {
   it("scopes carts to the user and rejects invalid input", async () => {
     await service.addToCart(user, "D0001", 1);
     expect((await service.viewCart(otherUser)).items).toEqual([]);
-    await expect(service.addToCart(user, "D0001", 0)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(service.addToCart(user, "D0001", -1)).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(service.addToCart(user, "D9999", 1)).rejects.toMatchObject({ code: "DISH_NOT_FOUND" });
   });
 
@@ -162,7 +171,7 @@ describe("cart rules", () => {
     expect((await service.viewCart(user)).items[0]?.quantity).toBe(2);
     await expect(service.setCartItemQuantity(otherUser, "D0001", 2))
       .rejects.toMatchObject({ code: "CART_ITEM_NOT_FOUND" });
-    await service.setCartItemQuantity(user, "D0001", 0);
+    await service.addToCart(user, "D0001", 0);
     expect((await service.viewCart(user)).items).toEqual([]);
     await expect(service.setCartItemQuantity(user, "D0001", -1))
       .rejects.toMatchObject({ code: "INVALID_INPUT" });

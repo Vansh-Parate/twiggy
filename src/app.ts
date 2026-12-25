@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 import { z, ZodError } from "zod";
 import { createCommerceService, DomainError } from "./domain/commerce.js";
 import { createIdentityService, IdentityError } from "./domain/identity.js";
+import { mountMcp } from "./mcp.js";
 
 const sessionCookie = "twiggy_session";
 
@@ -18,7 +19,7 @@ const searchQuerySchema = z.object({
 });
 const cartAddSchema = z.object({
   dish_id: z.string().min(1),
-  quantity: z.number().int().positive().default(1),
+  quantity: z.number().int().nonnegative().default(1),
 });
 const cartQuantitySchema = z.object({ quantity: z.number().int().nonnegative() });
 const previewSchema = z.object({ max_total: z.number().int().nonnegative().optional() });
@@ -52,7 +53,7 @@ export function createApp(pool: Pool) {
   app.set("trust proxy", process.env.TRUST_PROXY === "true");
   app.use(express.json({ limit: "16kb" }));
   app.use((req, res, next) => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.get("origin")) {
+    if (req.path !== "/mcp" && ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && req.get("origin")) {
       const allowed = new Set([
         `${req.protocol}://${req.get("host")}`,
         process.env.WEB_ORIGIN,
@@ -64,6 +65,7 @@ export function createApp(pool: Pool) {
     }
     next();
   });
+  mountMcp(app, commerce, identity);
 
   const requireUser: RequestHandler = async (req, res, next) => {
     const bearer = req.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];

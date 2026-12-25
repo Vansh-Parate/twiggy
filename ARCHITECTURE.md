@@ -56,3 +56,18 @@
 - **What:** `POST /api/eval/token` creates a fresh city-only user and hashed MCP bearer token, returning only `{ "token": "..." }`. PostgreSQL rate-limit counters are keyed by a hash of the client IP. The simulator derives due transitions from saved `orders.updated_at`, writes one status-event row per transition, and emits each committed change to in-process listeners. It runs a catch-up pass on startup.
 - **Why:** The eval contract has no address, and city coordinates already provide the ETA fallback. Persistent counters and order timestamps survive server restarts. Row locks serialize simulator and cancellation changes.
 - **Rejected:** Reusing a shared eval user; storing raw IPs; timers held only in memory; advancing an order without recording every intermediate status event.
+
+## Phase 4: MCP transport, authentication, and tool contracts
+
+- **What:** Mount the official MCP TypeScript SDK's Streamable HTTP handler at `/mcp` in the existing Express service. Create a fresh MCP server for each request, binding it to the user from a verified, hashed bearer token. Validate Host and Origin for MCP requests, with an environment list for extra hostnames. Expose exactly eight tools with Zod input and output schemas.
+- **Why:** REST and MCP call the same commerce service, while each MCP request gets an explicit authenticated user. This keeps cart and order ownership out of model inputs. Host and Origin checks protect the local HTTP endpoint. Typed contracts make tool behavior inspectable in clients.
+- **Rejected:** A second service, a shared MCP server with mutable user state, accepting user ids from tool arguments, or relying on tool descriptions for authorization.
+
+## Phase 4: Compact results and cart editing
+
+- **What:** Return compact, explicit fields with structured MCP results; convert domain failures into readable tool errors with a code. Menu results mark each dish with `can_add` and `unsafe_reasons` from the domain. Let `add_to_cart` remove an item when `quantity` is zero. Never select or return restaurant descriptions in MCP results.
+- **Why:** The model needs enough information to choose safe dishes and recover from business errors, without receiving untrusted descriptions. Zero quantity covers removal within the required eight-tool surface. The domain performs the same safety checks for REST, MCP, and the later Genie adapter.
+- **Rejected:** A ninth cart editing tool, copying domain rules into the MCP adapter, returning whole database rows, or allowing the model to supply a price, total, address, or user id.
+- **What:** Express the nullable preview address as a Zod union with a described string branch, which publishes separate string and null JSON Schema branches.
+- **Why:** Inspector's schema check flagged the combined `type` array as less portable across MCP clients. The value and validation behavior stay the same.
+- **Rejected:** Making the address optional, because an absent field has a different meaning from a known missing address (`null`).
