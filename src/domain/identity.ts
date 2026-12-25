@@ -90,9 +90,9 @@ export function createIdentityService(pool: Pool, options: { now?: () => Date } 
   const db = drizzle({ client: pool });
   const clock = options.now ?? (() => new Date());
 
-  async function issueToken(userId: string, kind: TokenKind) {
+  async function issueToken(userId: string, kind: TokenKind, ttlMs?: number) {
     const token = `${kind === "session" ? "ts" : "tg"}_${randomBytes(32).toString("base64url")}`;
-    const expiresAt = new Date(clock().getTime() + (kind === "session" ? 7 : 30) * 24 * 60 * 60_000);
+    const expiresAt = new Date(clock().getTime() + (ttlMs ?? (kind === "session" ? 7 : 30) * 24 * 60 * 60_000));
     await db.insert(authTokens).values({ userId, kind, tokenHash: tokenHash(token), expiresAt });
     return { token, expiresAt };
   }
@@ -190,8 +190,8 @@ export function createIdentityService(pool: Pool, options: { now?: () => Date } 
     await db.delete(authTokens).where(eq(authTokens.tokenHash, tokenHash(token)));
   }
 
-  async function issueMcpToken(userId: string) {
-    return issueToken(userId, "mcp");
+  async function issueMcpToken(userId: string, ttlMs?: number) {
+    return issueToken(userId, "mcp", ttlMs);
   }
 
   async function getProfile(userId: string) {

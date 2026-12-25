@@ -5,6 +5,7 @@ import {
   doublePrecision,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   real,
@@ -168,4 +169,25 @@ export const confirmations = pgTable("confirmations", {
 }, (table) => [
   index("confirmations_user_idx").on(table.userId),
   check("confirmations_total_nonnegative", sql`${table.totalRupees} >= 0`),
+]);
+
+// Genie stores conversation and consent state here. Commerce still flows through MCP.
+export const genieState = pgTable("genie_state", {
+  userId: uuid("user_id").primaryKey().references(() => users.id),
+  history: jsonb("history").$type<Array<{ role: "user" | "assistant"; text: string }>>()
+    .notNull().default(sql`'[]'::jsonb`),
+  pendingConfirmationId: uuid("pending_confirmation_id"),
+  previewTotalRupees: integer("preview_total_rupees"),
+  spendingCeilingRupees: integer("spending_ceiling_rupees"),
+  previewExpiresAt: timestamp("preview_expires_at", { withTimezone: true }),
+  firstYesEventId: uuid("first_yes_event_id"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const genieEvents = pgTable("genie_events", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("genie_events_user_idx").on(table.userId),
 ]);

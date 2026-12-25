@@ -71,3 +71,15 @@
 - **What:** Express the nullable preview address as a Zod union with a described string branch, which publishes separate string and null JSON Schema branches.
 - **Why:** Inspector's schema check flagged the combined `type` array as less portable across MCP clients. The value and validation behavior stay the same.
 - **Rejected:** Making the address optional, because an absent field has a different meaning from a known missing address (`null`).
+
+## Phase 5: Genie as an MCP client
+
+- **What:** Genie receives a logged-in session, issues a short-lived token for that user, and calls the same `/mcp` endpoint as an external client. It reads the profile through authenticated REST. PostgreSQL stores only Genie conversation and approval state; no commerce table is read or written by Genie. The Vercel AI SDK creates one structured, Zod-validated interpretation per turn with provider and model selected by environment variables.
+- **Why:** The MCP boundary makes the shared commerce rules observable and prevents a private ordering path. A structured plan keeps model output separate from executable operations. Short-lived tokens are revoked after the turn.
+- **Rejected:** Calling commerce methods or querying cart and order tables directly from Genie; using a service-wide MCP token; giving the model raw access to `place_order`.
+
+## Phase 5: Consent, ambiguity, and tool limits
+
+- **What:** Keep one locked Genie state row per user, a unique event id for every message or Confirm action, and the latest preview id and total. Only a fresh affirmative event after that preview can call `place_order`; totals above ₹2,000 need a second distinct affirmative event. Cart edits clear the earlier preview. Code extracts an explicit spending ceiling from the user's message and carries it across edits. It handles known empty-cart references and vague requests with one question, and caps MCP calls at eight per turn. Named-dish search can include unsafe matches with reasons to explain conflicts, while normal search still returns only safe matches.
+- **Why:** The approval record survives restarts and serializes parallel turns. Event ids prevent retries of one yes from counting twice. Server-side gates and domain checks remain effective even if the model ignores instructions. Unsafe search results are data for explanation, not permission to add them.
+- **Rejected:** Treating text in a tool response as a command; using prompt wording as the approval gate; accepting a high-value flag as proof of two human approvals; an unlimited model tool loop; accepting a model-supplied total as the user's budget; guessing whether an unseen dish is safe.

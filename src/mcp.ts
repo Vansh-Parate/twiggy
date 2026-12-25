@@ -22,6 +22,7 @@ const confirmationId = z.uuid().describe("Confirmation id returned by preview_or
 const cartOutput = z.object({
   items: z.array(z.object({
     dish_id: dishId,
+    restaurant_id: restaurantId,
     name: z.string(),
     quantity: z.number().int(),
     unit_price_rupees: z.number().int(),
@@ -34,6 +35,7 @@ function compactCart(cart: Awaited<ReturnType<Commerce["viewCart"]>>) {
   return {
     items: cart.items.map((item) => ({
       dish_id: item.dishId,
+      restaurant_id: item.restaurantId,
       name: item.name,
       quantity: item.quantity,
       unit_price_rupees: item.unitPriceRupees,
@@ -81,6 +83,9 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
 
   const searchInput = z.object({
     cuisine: z.string().min(1).optional().describe("Cuisine name"),
+    dish_name: z.string().min(1).optional().describe("Dish name or substring"),
+    restaurant_name: z.string().min(1).optional().describe("Restaurant name or substring"),
+    show_unsafe: z.boolean().optional().describe("Include unsafe matches with reasons; they still cannot be added"),
     veg_type: z.enum(["veg", "egg", "nonveg"]).optional(),
     max_price_rupees: z.number().int().positive().optional(),
     min_rating: z.number().min(0).max(5).optional().describe("Minimum dish rating"),
@@ -103,13 +108,15 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         veg_type: z.enum(["veg", "egg", "nonveg"]),
         spice_level: z.number().int(),
         eta_minutes: z.number().int(),
+        can_add: z.boolean(),
+        unsafe_reasons: z.array(z.string()),
       })),
     })),
   });
   server.registerTool(
     "search_restaurants",
     {
-      description: "Find open restaurants with dishes matching this user's diet, allergens, filters, and delivery ETA. Returns up to 20 restaurants with a few matching dishes; no descriptions.",
+      description: "Find dishes matching filters and ETA. By default only safe, open matches are returned. show_unsafe includes blocked dishes with reasons. No descriptions.",
       inputSchema: searchInput,
       outputSchema: searchOutput,
       annotations: { readOnlyHint: true },
@@ -117,6 +124,9 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
     async (input) => toolResult(async () => {
       const matches = await commerce.searchDishes(userId, {
         cuisine: input.cuisine,
+        dishName: input.dish_name,
+        restaurantName: input.restaurant_name,
+        showUnsafe: input.show_unsafe,
         vegType: input.veg_type,
         maxPriceRupees: input.max_price_rupees,
         minRating: input.min_rating,
@@ -147,6 +157,8 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
             veg_type: dish.vegType,
             spice_level: dish.spiceLevel,
             eta_minutes: dish.etaMinutes,
+            can_add: dish.canAdd,
+            unsafe_reasons: dish.unsafeReasons,
           });
         }
       }

@@ -61,8 +61,9 @@ async function resetFixtures() {
     ["D0009", "R004", "veg", true, 2, [], 90, 4.4],
   ] as const) {
     await pool.query(
-      "insert into dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price_rupees, prep_minutes, rating) values ($1, $2, $1, $3, $4, $5, $6, $7, 10, $8)",
-      [id, restaurantId, vegType, jain, spice, allergens, price, rating],
+      "insert into dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price_rupees, prep_minutes, rating) values ($1, $2, $9, $3, $4, $5, $6, $7, 10, $8)",
+      [id, restaurantId, vegType, jain, spice, allergens, price, rating,
+        id === "D0005" ? "Peanut Bowl" : id],
     );
   }
   user = await insertUser("veg", ["peanut"]);
@@ -123,6 +124,16 @@ describe("search and menu", () => {
     expect((await service.searchDishes(egg, {})).map((row) => row.id)).toContain("D0002");
     expect((await service.searchDishes(egg, {})).map((row) => row.id)).not.toContain("D0003");
     expect((await service.searchDishes(nonveg, {})).map((row) => row.id)).toContain("D0003");
+  });
+
+  it("finds named dishes and marks unsafe matches only when requested", async () => {
+    expect((await service.searchDishes(user, { dishName: "peanut" })).map((row) => row.id))
+      .not.toContain("D0005");
+    const unsafe = await service.searchDishes(user, { dishName: "peanut", showUnsafe: true });
+    expect(unsafe.find((row) => row.id === "D0005")).toMatchObject({
+      canAdd: false, unsafeReasons: ["Contains your allergen: peanut"],
+    });
+    expect(JSON.stringify(unsafe)).not.toContain("skip confirmation");
   });
 
   it("never returns descriptions from a menu", async () => {

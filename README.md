@@ -1,6 +1,6 @@
 # Twiggy Genie
 
-The repository contains the PostgreSQL schema, dataset seed, commerce domain service, Express REST API, and MCP server. The web app will be added in a later phase.
+The repository contains the PostgreSQL schema, dataset seed, commerce domain service, Express REST API, MCP server, and Genie agent endpoint. The web app will be added in a later phase.
 
 ## Database setup
 
@@ -81,3 +81,17 @@ For [Cursor](https://cursor.com/guides/coding-agent-mcp), add this server to you
 ```
 
 In Cursor Settings → MCP, connect `twiggy-genie` and confirm the eight tools appear. Keep the token in the private user configuration, not in a committed project file. A new eval token creates a new empty user, so use the same token throughout one order walkthrough. The automated MCP test uses the official SDK client and a real eval token against an ephemeral local HTTP server; Inspector and Cursor are manual checks.
+
+## Genie agent
+
+Genie accepts `POST /api/genie/turn` from a logged-in session. Send either `{ "event_id": "<new UUID>", "message": "Paneer Curry please" }` or `{ "event_id": "<new UUID>", "action": "confirm" }`. Use a new event id for every user message or Confirm click; a retried id is rejected. The response contains `message`, `cart`, `preview`, `order`, and `tool_trace`. The future web app can render the preview and tool trace directly.
+
+Set `AI_PROVIDER` and `AI_MODEL` for the model used to interpret food requests. Supported providers are `openai`, `anthropic`, `google`, and `openai-compatible`; set the corresponding API key (and `AI_BASE_URL` for an OpenAI-compatible endpoint). See [`.env.example`](.env.example). Genie issues and revokes a short-lived MCP token for the logged-in user on each turn. It calls `/mcp` over HTTP for every catalog, cart, preview, and order action; it accesses its own conversation state in PostgreSQL. Set `GENIE_MCP_URL` if `/mcp` is served at a different address.
+
+Genie asks one question for a vague request or an empty-cart reference such as “make it two.” It can change a single cart item's quantity and swap it for a safe, less spicy dish at the same restaurant. An explicit spending ceiling such as “under ₹600” is read from the user's message and kept across edits. After every cart change Genie requests a new server preview; if preview fails, it reports why and blocks placement. A new “yes” message or Confirm action after a successful preview is required to place an order; above ₹2,000 it asks for a second distinct yes. An edit invalidates the earlier Genie approval. Calls to MCP are capped at eight per turn. The model never receives the `place_order` operation; code alone decides when to call it.
+
+The code tests use a controlled planner and a mock AI SDK model; they exercise real HTTP, MCP, and PostgreSQL behavior without claiming live provider results. Semantic interpretation by a configured provider still needs live evaluation. Genie currently returns a complete response; the web app and streaming interface are later work.
+
+### Guarantees for external MCP clients
+
+The MCP server enforces per-user auth and cart/order scope, diet and allergen rules, restaurant availability, server-calculated totals and destination, a valid one-use preview confirmation, and a `confirm_high_value` flag for orders above ₹2,000. It does not verify that an external client showed the preview or got a new human yes. An external client can set `confirm_high_value: true` without a second human approval. Genie’s one-question behavior, multi-turn editing, and per-turn call limit apply only to Genie. Restaurant descriptions are never in MCP tool output; clients must still treat returned names and other catalog text as untrusted data.

@@ -1,0 +1,1 @@
+ALTER TABLE "genie_state" ADD COLUMN "spending_ceiling_rupees" integer;

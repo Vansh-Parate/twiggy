@@ -22,6 +22,20 @@
       "when": 1798132001056,
       "tag": "0002_yummy_lucky_pierre",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798185636359,
+      "tag": "0003_complete_pet_avengers",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798185898339,
+      "tag": "0004_old_brother_voodoo",
+      "breakpoints": true
     }
   ]
 }

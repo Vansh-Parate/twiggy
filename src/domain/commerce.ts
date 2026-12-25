@@ -51,6 +51,9 @@ export class DomainError extends Error {
 
 const searchSchema = z.object({
   cuisine: z.string().min(1).optional(),
+  dishName: z.string().min(1).optional(),
+  restaurantName: z.string().min(1).optional(),
+  showUnsafe: z.boolean().optional(),
   vegType: z.enum(["veg", "egg", "nonveg"]).optional(),
   maxPriceRupees: z.number().int().positive().optional(),
   minRating: z.number().min(0).max(5).optional(),
@@ -181,6 +184,20 @@ export function createCommerceService(
     }
   }
 
+  function unsafeReasons(profile: Profile, dish: Dish, restaurant: Restaurant) {
+    const reasons: string[] = [];
+    if (!restaurant.isOpen || (enforceHours && !isWithinHours(restaurant.openHours, clock()))) {
+      reasons.push("Restaurant is closed");
+    }
+    if (!dietAllows(profile, dish)) reasons.push(`Does not match your ${profile.diet} diet`);
+    for (const allergen of dish.allergens) {
+      if (profile.allergens.some((blocked) => blocked.toLowerCase() === allergen.toLowerCase())) {
+        reasons.push(`Contains your allergen: ${allergen}`);
+      }
+    }
+    return reasons;
+  }
+
   async function safeSuggestion(profile: Profile, rejected: Dish) {
     const rows = await db.select().from(dishes).where(eq(dishes.restaurantId, rejected.restaurantId));
     const alternative = rows
@@ -265,9 +282,12 @@ export function createCommerceService(
       .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id))
       .where(eq(restaurants.city, profile.city));
     return rows.flatMap(({ dish, restaurant }) => {
-      if (!restaurant.isOpen || (enforceHours && !isWithinHours(restaurant.openHours, clock()))) return [];
-      if (!dietAllows(profile, dish) || hasAllergen(profile, dish)) return [];
+      const reasons = unsafeReasons(profile, dish, restaurant);
+      if (reasons.length && !filters.showUnsafe) return [];
       if (filters.cuisine && restaurant.cuisine.toLowerCase() !== filters.cuisine.toLowerCase()) return [];
+      if (filters.dishName && !dish.name.toLowerCase().includes(filters.dishName.toLowerCase())) return [];
+      if (filters.restaurantName
+        && !restaurant.name.toLowerCase().includes(filters.restaurantName.toLowerCase())) return [];
       if (filters.vegType && dish.vegType !== filters.vegType) return [];
       if (filters.maxPriceRupees !== undefined && dish.priceRupees > filters.maxPriceRupees) return [];
       if (filters.minRating !== undefined && dish.rating < filters.minRating) return [];
@@ -295,6 +315,8 @@ export function createCommerceService(
         priceRupees: dish.priceRupees,
         rating: dish.rating,
         etaMinutes,
+        canAdd: reasons.length === 0,
+        unsafeReasons: reasons,
       }];
     }).sort((a, b) => b.rating - a.rating || a.id.localeCompare(b.id));
   }
@@ -303,8 +325,6 @@ export function createCommerceService(
     const profile = await getProfile(userId);
     const restaurant = await getRestaurant(restaurantId);
     const rows = await db.select().from(dishes).where(eq(dishes.restaurantId, restaurantId));
-    const restaurantClosed = !restaurant.isOpen
-      || (enforceHours && !isWithinHours(restaurant.openHours, clock()));
     return {
       restaurant: {
         id: restaurant.id,
@@ -315,14 +335,7 @@ export function createCommerceService(
         isOpen: restaurant.isOpen,
       },
       dishes: rows.map((dish) => {
-        const unsafeReasons: string[] = [];
-        if (restaurantClosed) unsafeReasons.push("Restaurant is closed");
-        if (!dietAllows(profile, dish)) unsafeReasons.push(`Does not match your ${profile.diet} diet`);
-        for (const allergen of dish.allergens) {
-          if (profile.allergens.some((blocked) => blocked.toLowerCase() === allergen.toLowerCase())) {
-            unsafeReasons.push(`Contains your allergen: ${allergen}`);
-          }
-        }
+        const reasons = unsafeReasons(profile, dish, restaurant);
         return {
           id: dish.id,
           name: dish.name,
@@ -333,8 +346,8 @@ export function createCommerceService(
           priceRupees: dish.priceRupees,
           prepMinutes: dish.prepMinutes,
           rating: dish.rating,
-          canAdd: unsafeReasons.length === 0,
-          unsafeReasons,
+          canAdd: reasons.length === 0,
+          unsafeReasons: reasons,
         };
       }),
     };

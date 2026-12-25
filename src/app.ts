@@ -4,11 +4,16 @@ import { z, ZodError } from "zod";
 import { createCommerceService, DomainError } from "./domain/commerce.js";
 import { createIdentityService, IdentityError } from "./domain/identity.js";
 import { mountMcp } from "./mcp.js";
+import { createGenieService, GenieError } from "./genie/service.js";
+import type { Planner } from "./genie/model.js";
 
 const sessionCookie = "twiggy_session";
 
 const searchQuerySchema = z.object({
   cuisine: z.string().optional(),
+  dish_name: z.string().optional(),
+  restaurant_name: z.string().optional(),
+  show_unsafe: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   veg_type: z.enum(["veg", "egg", "nonveg"]).optional(),
   max_price: z.coerce.number().int().positive().optional(),
   min_rating: z.coerce.number().min(0).max(5).optional(),
@@ -34,7 +39,7 @@ function cookieValue(header: string | undefined, name: string) {
   return part ? decodeURIComponent(part.slice(name.length + 1)) : null;
 }
 
-export function createApp(pool: Pool) {
+export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?: Planner } = {}) {
   const app = express();
   const cookieOptions = {
     httpOnly: true,
@@ -45,6 +50,7 @@ export function createApp(pool: Pool) {
   };
   const commerce = createCommerceService(pool);
   const identity = createIdentityService(pool);
+  const genie = createGenieService(pool, identity, options);
   const evalTokenLimit = Number(process.env.EVAL_TOKEN_RATE_LIMIT ?? 10);
   if (!Number.isInteger(evalTokenLimit) || evalTokenLimit <= 0) {
     throw new Error("EVAL_TOKEN_RATE_LIMIT must be a positive integer");
@@ -120,6 +126,10 @@ export function createApp(pool: Pool) {
     res.json(await identity.getProfile(res.locals.userId));
   });
 
+  app.post("/api/genie/turn", requireUser, requireSession, async (req, res) => {
+    res.json(await genie.turn(res.locals.userId, req.body));
+  });
+
   app.put("/api/profile", requireUser, async (req, res) => {
     res.json(await identity.updateProfile(res.locals.userId, req.body));
   });
@@ -128,6 +138,9 @@ export function createApp(pool: Pool) {
     const query = searchQuerySchema.parse(req.query);
     const results = await commerce.searchDishes(res.locals.userId, {
       cuisine: query.cuisine,
+      dishName: query.dish_name,
+      restaurantName: query.restaurant_name,
+      showUnsafe: query.show_unsafe,
       vegType: query.veg_type,
       maxPriceRupees: query.max_price,
       minRating: query.min_rating,
@@ -194,6 +207,11 @@ export function createApp(pool: Pool) {
         RATE_LIMITED: 429,
       }[error.code];
       res.status(status).json({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (error instanceof GenieError) {
+      res.status(error.code === "DUPLICATE_EVENT" ? 409 : 502)
+        .json({ error: { code: error.code, message: error.message } });
       return;
     }
     if (error instanceof DomainError) {
