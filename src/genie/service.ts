@@ -5,7 +5,7 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import { genieEvents, genieState } from "../db/schema.js";
 import type { createIdentityService } from "../domain/identity.js";
-import { planWithModel, planSchema, type Planner } from "./model.js";
+import { planWithModel, planSchema, type ModelUsage, type Planner } from "./model.js";
 
 const turnSchema = z.object({
   event_id: z.uuid(),
@@ -22,6 +22,7 @@ const cartSchema = z.object({
     unit_price_rupees: z.number().int(), line_total_rupees: z.number().int(),
   })),
   total_rupees: z.number().int(),
+  eta_minutes: z.number().int().nullable(),
 });
 const searchSchema = z.object({
   restaurants: z.array(z.object({
@@ -48,7 +49,10 @@ const orderSchema = z.object({ order_id: z.uuid(), status: z.string(), total_rup
 type Identity = ReturnType<typeof createIdentityService>;
 type Cart = z.infer<typeof cartSchema>;
 type Preview = z.infer<typeof previewSchema>;
-type Trace = { tool: string; input: Record<string, unknown>; error: boolean };
+type Trace = { tool: string; input: Record<string, unknown>; error: boolean; output?: unknown };
+export type GenieProgress =
+  | { type: "tool_start"; tool: string; input: Record<string, unknown> }
+  | { type: "tool_end"; trace: Trace };
 
 export class GenieError extends Error {
   constructor(public readonly code: "DUPLICATE_EVENT" | "TOOL_LIMIT" | "MCP_ERROR", message: string) {
@@ -90,13 +94,16 @@ export function createGenieService(
   const getMcpUrl = options.mcpUrl ?? (() => process.env.GENIE_MCP_URL
     ?? `http://127.0.0.1:${process.env.PORT ?? 3000}/mcp`);
 
-  async function turn(userId: string, rawInput: unknown) {
+  async function turn(userId: string, rawInput: unknown, onProgress?: (event: GenieProgress) => void) {
     const input = turnSchema.parse(rawInput);
     const issued = await identity.issueMcpToken(userId, 5 * 60_000);
     const mcpUrl = new URL(getMcpUrl());
     const client = new McpClient({ name: "twiggy-genie", version: "0.1.0" });
     const trace: Trace[] = [];
     let toolCount = 0;
+    let modelUsage: { calls: number; input_tokens: number | null; output_tokens: number | null } = {
+      calls: 0, input_tokens: 0, output_tokens: 0,
+    };
     try {
       await client.connect(new StreamableHTTPClientTransport(mcpUrl, {
         authProvider: { token: async () => issued.token },
@@ -109,8 +116,12 @@ export function createGenieService(
 
       async function call<T>(name: string, args: Record<string, unknown>, schema: z.ZodType<T>): Promise<T> {
         if (++toolCount > 8) throw new GenieError("TOOL_LIMIT", "Too many tool calls in one turn");
+        onProgress?.({ type: "tool_start", tool: name, input: args });
         const result = await client.callTool({ name, arguments: args });
-        trace.push({ tool: name, input: args, error: result.isError === true });
+        const entry = { tool: name, input: args, error: result.isError === true,
+          output: result.structuredContent ?? result.content };
+        trace.push(entry);
+        onProgress?.({ type: "tool_end", trace: entry });
         if (result.isError) {
           const text = result.content.find((part) => part.type === "text");
           let message = text?.type === "text" ? text.text : "Tool failed";
@@ -137,6 +148,9 @@ export function createGenieService(
         let previewTotal = state.previewTotalRupees;
         let previewExpires = state.previewExpiresAt;
         let firstYes = state.firstYesEventId;
+        let suggestedDishId = state.suggestedDishId;
+        let suggestedQuantity = state.suggestedQuantity;
+        let lastOrderId = state.lastOrderId;
         let ceiling = state.spendingCeilingRupees;
 
         async function finish(message: string, cart: Cart | null = null, preview: Preview | null = null,
@@ -146,9 +160,11 @@ export function createGenieService(
           await tx.update(genieState).set({
             history, pendingConfirmationId: pendingId, previewTotalRupees: previewTotal,
             previewExpiresAt: previewExpires, firstYesEventId: firstYes,
+            suggestedDishId, suggestedQuantity,
+            lastOrderId,
             spendingCeilingRupees: ceiling, updatedAt: new Date(),
           }).where(eq(genieState.userId, userId));
-          return { message, cart, preview, order, tool_trace: trace };
+          return { message, cart, preview, order, tool_trace: trace, model_usage: modelUsage };
         }
 
         function clearPreview() {
@@ -172,7 +188,22 @@ export function createGenieService(
 
         if (input.action === "confirm" || (input.message && isYes(input.message))) {
           if (!pendingId || previewTotal === null || !previewExpires) {
-            return finish("What would you like to order?");
+            if (!suggestedDishId || input.action === "confirm") {
+              return finish("What would you like to order?");
+            }
+            const dishId = suggestedDishId;
+            const quantity = suggestedQuantity ?? 1;
+            suggestedDishId = null;
+            suggestedQuantity = null;
+            try {
+              await call("add_to_cart", { dish_id: dishId, quantity }, cartSchema);
+              return await previewCart(await call("view_cart", {}, cartSchema));
+            } catch (error) {
+              if (error instanceof GenieError && error.code === "MCP_ERROR") {
+                return finish(`That alternative is no longer available: ${error.message}. What else would you like?`);
+              }
+              throw error;
+            }
           }
           if (previewExpires <= new Date()) {
             clearPreview();
@@ -191,6 +222,7 @@ export function createGenieService(
               confirm_high_value: highValue,
             }, orderSchema);
             ceiling = null;
+            lastOrderId = order.order_id;
             return finish(`Order ${order.order_id} was placed for ₹${order.total_rupees}.`, null, null, order);
           } catch (error) {
             if (error instanceof GenieError && error.code === "MCP_ERROR") {
@@ -200,6 +232,8 @@ export function createGenieService(
           }
         }
 
+        suggestedDishId = null;
+        suggestedQuantity = null;
         clearPreview();
         const cart = await call("view_cart", {}, cartSchema);
         if (!profile.city || !profile.diet || !Array.isArray(profile.allergens)) {
@@ -213,11 +247,21 @@ export function createGenieService(
           return finish("What food or cuisine are you in the mood for?", cart);
         }
 
-        const plan = reference !== null && cart.items.length === 1
+        let plan = reference !== null && cart.items.length === 1
           ? planSchema.parse({ action: "set_quantity", food: null, cuisine: null, restaurant: null,
             target: null, quantity: reference,
             maxEta: null, minSpice: null, maxSpice: null, question: null })
-          : await planner({ message: input.message ?? "", profile, cart, history: state.history });
+          : await planner({ message: input.message ?? "", profile, cart, history: state.history },
+            (usage: ModelUsage) => {
+              modelUsage = { calls: 1, input_tokens: usage.inputTokens,
+                output_tokens: usage.outputTokens };
+            });
+        const namedRestaurant = /\b(?:order|food)\s+(?:from|at)\s+([^,?.!]+)/i
+          .exec(input.message ?? "")?.[1]?.trim();
+        if (plan.action === "ask" && namedRestaurant) {
+          plan = planSchema.parse({ ...plan, action: "find_food", restaurant: namedRestaurant,
+            question: null });
+        }
         const userCeiling = explicitCeiling(input.message ?? "");
         if (plan.action === "find_food") ceiling = userCeiling;
         else if (userCeiling !== null) ceiling = userCeiling;
@@ -274,18 +318,21 @@ export function createGenieService(
             if (!plan.food && !plan.cuisine && !plan.restaurant && !clearNeed) {
               return finish("What food or cuisine would you like?", cart);
             }
-            const searchArgs = {
-              ...(plan.food ? { dish_name: plan.food } : {}),
-              ...(plan.cuisine ? { cuisine: plan.cuisine } : {}),
-              ...(plan.restaurant ? { restaurant_name: plan.restaurant } : {}),
+            const constraints = {
               ...(plan.maxEta !== null ? { max_eta_minutes: plan.maxEta } : {}),
               ...(minSpice !== null ? { min_spice: minSpice } : {}),
               ...(maxSpice !== null ? { max_spice: maxSpice } : {}),
               ...(ceiling !== null ? { max_price_rupees: Math.max(1, Math.floor(ceiling / (plan.quantity ?? 1))) } : {}),
               limit: 20,
             };
+            const searchArgs = {
+              ...constraints,
+              ...(plan.food ? { dish_name: plan.food } : {}),
+              ...(plan.cuisine ? { cuisine: plan.cuisine } : {}),
+              ...(plan.restaurant ? { restaurant_name: plan.restaurant } : {}),
+            };
             const matches = await call("search_restaurants", searchArgs, searchSchema);
-            const choice = matches.restaurants.flatMap((restaurant) => restaurant.matching_dishes
+            let choice = matches.restaurants.flatMap((restaurant) => restaurant.matching_dishes
               .map((dish) => ({ ...dish, restaurant_id: restaurant.id }))).find((dish) => dish.can_add);
             if (!choice) {
               if (plan.food) {
@@ -293,14 +340,54 @@ export function createGenieService(
                 const unsafe = blocked.restaurants.flatMap((restaurant) => restaurant.matching_dishes)
                   .find((dish) => !dish.can_add);
                 if (unsafe) {
-                  const safe = await call("search_restaurants", { limit: 1 }, searchSchema);
-                  const alternative = safe.restaurants[0]?.matching_dishes[0];
+                  const safe = await call("search_restaurants", constraints, searchSchema);
+                  const alternative = safe.restaurants.flatMap((restaurant) => restaurant.matching_dishes)
+                    .find((dish) => dish.can_add);
+                  suggestedDishId = alternative?.id ?? null;
+                  suggestedQuantity = alternative ? plan.quantity ?? 1 : null;
                   const suggestion = alternative ? ` A safe alternative is ${alternative.name}.` : "";
-                  return finish(`${unsafe.unsafe_reasons.join("; ")}.${suggestion} Would you like that instead?`, cart);
+                  const question = alternative ? " Would you like that instead?" : " What else would you like?";
+                  return finish(`${unsafe.unsafe_reasons.join("; ")}.${suggestion}${question}`, cart);
                 }
               }
-              return finish("I could not find a safe match. What other food or cuisine would you like?", cart);
+              const broad = await call("search_restaurants", constraints, searchSchema);
+              const candidates = broad.restaurants.flatMap((restaurant) => restaurant.matching_dishes
+                .filter((dish) => dish.can_add).map((dish) => ({ ...dish,
+                  restaurant_id: restaurant.id, restaurant_name: restaurant.name,
+                  cuisine: restaurant.cuisine })));
+              const categoryName = (value: string) => value.toLowerCase().replace(/[^a-z]+/g, " ")
+                .trim().replace(/s$/, "");
+              const wantedCategory = [plan.cuisine, plan.food].filter((value): value is string => Boolean(value))
+                .map(categoryName);
+              const categoryChoice = candidates.find((dish) => wantedCategory.includes(categoryName(dish.cuisine)));
+              const broadNeed = !plan.food && !plan.restaurant
+                || /\b(food|lunch|dinner|breakfast|snack|meal)\b/i.test(plan.food ?? "");
+              if (!plan.restaurant && (categoryChoice || broadNeed && candidates.length > 0)) {
+                choice = categoryChoice ?? candidates[0];
+              } else {
+                let alternative = plan.restaurant ? candidates[0] : undefined;
+                if (plan.food && !plan.restaurant) {
+                  for (const word of (plan.food.toLowerCase().match(/[a-z]{4,}/g) ?? [])
+                    .slice(-2).reverse()) {
+                    const similar = await call("search_restaurants", { ...constraints, dish_name: word }, searchSchema);
+                    const found = similar.restaurants.flatMap((restaurant) => restaurant.matching_dishes
+                      .filter((dish) => dish.can_add).map((dish) => ({ ...dish,
+                        restaurant_id: restaurant.id, restaurant_name: restaurant.name,
+                        cuisine: restaurant.cuisine })))[0];
+                    if (found) { alternative = found; break; }
+                  }
+                }
+                suggestedDishId = alternative?.id ?? null;
+                suggestedQuantity = alternative ? plan.quantity ?? 1 : null;
+                const unavailable = plan.restaurant ? `I could not find ${plan.restaurant} in ${profile.city}.`
+                  : `I could not find ${plan.food ?? plan.cuisine ?? "that request"} in ${profile.city}.`;
+                const suggestion = alternative
+                  ? ` ${alternative.name} from ${alternative.restaurant_name} is available. Would you like that instead?`
+                  : " What other food or cuisine would you like?";
+                return finish(unavailable + suggestion, cart);
+              }
             }
+            if (!choice) return finish("I could not find a safe match. What else would you like?", cart);
             const menu = await call("get_menu", { restaurant_id: choice.restaurant_id }, menuSchema);
             const checked = menu.dishes.find((dish) => dish.id === choice.id);
             if (!checked?.can_add) return finish("That dish is no longer safe to add. What else would you like?", cart);
@@ -329,5 +416,18 @@ export function createGenieService(
     }
   }
 
-  return { turn };
+  async function state(userId: string) {
+    const [row] = await db.select().from(genieState).where(eq(genieState.userId, userId));
+    return {
+      history: row?.history ?? [],
+      pending_preview: Boolean(row?.pendingConfirmationId && row.previewExpiresAt
+        && row.previewExpiresAt > new Date()),
+      preview_total_rupees: row?.previewTotalRupees ?? null,
+      preview_expires_at: row?.previewExpiresAt?.toISOString() ?? null,
+      needs_second_yes: Boolean(row?.firstYesEventId),
+      last_order_id: row?.lastOrderId ?? null,
+    };
+  }
+
+  return { turn, state };
 }

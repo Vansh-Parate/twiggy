@@ -172,6 +172,8 @@ describe("cart rules", () => {
   it("scopes carts to the user and rejects invalid input", async () => {
     await service.addToCart(user, "D0001", 1);
     expect((await service.viewCart(otherUser)).items).toEqual([]);
+    expect((await service.viewCart(otherUser)).etaMinutes).toBeNull();
+    expect((await service.viewCart(user)).etaMinutes).toBe(10);
     await expect(service.addToCart(user, "D0001", -1)).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(service.addToCart(user, "D9999", 1)).rejects.toMatchObject({ code: "DISH_NOT_FOUND" });
   });

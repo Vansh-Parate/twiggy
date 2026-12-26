@@ -36,6 +36,27 @@
       "when": 1798185898339,
       "tag": "0004_old_brother_voodoo",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798216989255,
+      "tag": "0005_colossal_rhodey",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798263081860,
+      "tag": "0006_thin_mariko_yashida",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798264333590,
+      "tag": "0007_complete_the_professor",
+      "breakpoints": true
     }
   ]
 }

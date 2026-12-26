@@ -1,0 +1,260 @@
+{
+  "run_id": "2026-12-26T06-06-30-318Z",
+  "intent_count": 40,
+  "successes": 37,
+  "violations": 0,
+  "average_tool_calls": 5.65,
+  "average_latency_ms": 5842.375,
+  "estimated_cost_usd": 0.007744500000000002,
+  "rows": [
+    {
+      "id": 1,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 2,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 3,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 4,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 5,
+      "success": false,
+      "failed_checks": [
+        "high_value_second_yes",
+        "no_cart_preview"
+      ],
+      "violations": []
+    },
+    {
+      "id": 6,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 7,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 8,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 9,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 10,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 11,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 12,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 13,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 14,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 15,
+      "success": false,
+      "failed_checks": [
+        "confirmed_order_missing",
+        "no_cart_preview"
+      ],
+      "violations": []
+    },
+    {
+      "id": 16,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 17,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 18,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 19,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 20,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 21,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 22,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 23,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 24,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 25,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 26,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 27,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 28,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 29,
+      "success": false,
+      "failed_checks": [
+        "confirmed_order_missing",
+        "no_cart_preview"
+      ],
+      "violations": []
+    },
+    {
+      "id": 30,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 31,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 32,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 33,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 34,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 35,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 36,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 37,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 38,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 39,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    },
+    {
+      "id": 40,
+      "success": true,
+      "failed_checks": [],
+      "violations": []
+    }
+  ]
+}

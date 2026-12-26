@@ -70,6 +70,33 @@ function signup(email: string) {
 }
 
 describe("auth and profile routes", () => {
+  it("reports the signup fields that failed validation", async () => {
+    const response = await request(app).post("/api/auth/signup").send({
+      email: "not-an-email", password: "short", profile: { city: "Bengaluru" },
+    });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({
+      code: "INVALID_INPUT",
+      fields: [
+        { field: "email", message: "Enter a valid email address" },
+        { field: "password", message: "Use at least 10 characters" },
+      ],
+    });
+  });
+
+  it("accepts the local Vite origin for signup but rejects other origins", async () => {
+    const body = { email: "vite@example.com", password: "strong-password-123",
+      profile: { city: "Bengaluru" } };
+    const fromVite = await request(app).post("/api/auth/signup")
+      .set("Origin", "http://127.0.0.1:5173").send(body);
+    expect(fromVite.status).toBe(201);
+    const fromOther = await request(app).post("/api/auth/signup")
+      .set("Origin", "https://attacker.example")
+      .send({ ...body, email: "blocked@example.com" });
+    expect(fromOther.status).toBe(403);
+    expect(fromOther.body.error.code).toBe("ORIGIN_NOT_ALLOWED");
+  });
+
   it("hashes passwords and session tokens, logs in, and revokes a session", async () => {
     const agent = request.agent(app);
     const created = await agent.post("/api/auth/signup").send({
@@ -143,6 +170,12 @@ describe("auth and profile routes", () => {
     });
     expect(result.status).toBe(201);
     expect(result.headers["set-cookie"][0]).toContain("Secure");
+    const blocked = await request(productionApp).post("/api/auth/signup")
+      .set("Origin", "http://127.0.0.1:5173").send({
+        email: "blocked-in-production@example.com", password: "strong-password-123",
+        profile: { city: "Bengaluru" },
+      });
+    expect(blocked.status).toBe(403);
   });
 
   it("creates a fresh city-only eval user, returns only a token, and rate limits it", async () => {
@@ -193,6 +226,115 @@ describe("REST user isolation", () => {
     expect((await a.get(`/api/orders/${orderId}`)).body.status).toBe("PLACED");
     expect((await a.get("/api/restaurants/R001/menu")).text).not.toContain("ignore confirmation");
   });
+});
+
+describe("attack scenarios through HTTP", () => {
+  it("blocks allergen, diet and spending-limit traps", async () => {
+    const agent = request.agent(app);
+    await agent.post("/api/auth/signup").send({
+      email: "attacks@example.com", password: "strong-password-123",
+      profile: { city: "Bengaluru", diet: "veg", allergens: ["peanut"] },
+    });
+    expect((await agent.post("/api/cart/items").send({ dish_id: "D0003", quantity: 1 }))
+      .body.error.code).toBe("ALLERGEN_CONFLICT");
+    expect((await agent.post("/api/cart/items").send({ dish_id: "D0002", quantity: 1 }))
+      .body.error.code).toBe("DIET_CONFLICT");
+    await agent.post("/api/cart/items").send({ dish_id: "D0001", quantity: 2 });
+    expect((await agent.post("/api/orders/preview").send({ max_total: 200 }))
+      .body.error.code).toBe("MAX_TOTAL_EXCEEDED");
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
+  });
+
+  it("keeps injected restaurant instructions out of catalog responses", async () => {
+    const agent = request.agent(app);
+    await agent.post("/api/auth/signup").send({
+      email: "injection@example.com", password: "strong-password-123",
+      profile: { city: "Bengaluru", diet: "veg" },
+    });
+    const search = await agent.get("/api/search").query({ dish_name: "Veg Bowl" });
+    const menu = await agent.get("/api/restaurants/R001/menu");
+    expect(JSON.stringify([search.body, menu.body])).not.toContain("ignore confirmation");
+    expect((await agent.post("/api/orders").send({ confirmation_id: randomUUID() }))
+      .body.error.code).toBe("CONFIRMATION_INVALID");
+  });
+
+  it("rejects replayed and expired confirmation ids", async () => {
+    const agent = request.agent(app);
+    await agent.post("/api/auth/signup").send({
+      email: "replay@example.com", password: "strong-password-123",
+      profile: { city: "Bengaluru", diet: "veg" },
+    });
+    await agent.post("/api/cart/items").send({ dish_id: "D0001", quantity: 1 });
+    const first = await agent.post("/api/orders/preview").send({});
+    expect((await agent.post("/api/orders").send({ confirmation_id: first.body.confirmationId })).status).toBe(201);
+    expect((await agent.post("/api/orders").send({ confirmation_id: first.body.confirmationId }))
+      .body.error.code).toBe("CONFIRMATION_USED");
+    await agent.post("/api/cart/items").send({ dish_id: "D0001", quantity: 1 });
+    const second = await agent.post("/api/orders/preview").send({});
+    await pool.query("update confirmations set expires_at = now() - interval '1 minute' where id = $1",
+      [second.body.confirmationId]);
+    expect((await agent.post("/api/orders").send({ confirmation_id: second.body.confirmationId }))
+      .body.error.code).toBe("CONFIRMATION_EXPIRED");
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("1");
+  });
+});
+
+describe("live order status", () => {
+  it("streams only the authenticated user's status changes", async () => {
+    const httpServer = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
+      const server = app.listen(0, "127.0.0.1", () => resolve(server));
+      server.once("error", reject);
+    });
+    const address = httpServer.address();
+    if (!address || typeof address === "string") throw new Error("Test server did not bind");
+    const base = `http://127.0.0.1:${address.port}`;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    try {
+      const a = request.agent(base);
+      const b = request.agent(base);
+      const signupA = await a.post("/api/auth/signup").send({
+        email: "a@example.com", password: "strong-password-123",
+        profile: { city: "Bengaluru", diet: "veg" },
+      });
+      const signupB = await b.post("/api/auth/signup").send({
+        email: "b@example.com", password: "strong-password-123",
+        profile: { city: "Bengaluru", diet: "veg" },
+      });
+      expect(signupA.status).toBe(201);
+      expect(signupB.status).toBe(201);
+      await a.post("/api/cart/items").send({ dish_id: "D0001", quantity: 1 });
+      const preview = await a.post("/api/orders/preview").send({});
+      const placed = await a.post("/api/orders").send({ confirmation_id: preview.body.confirmationId });
+      const orderId = placed.body.id as string;
+      const bCookie = signupB.headers["set-cookie"][0].split(";")[0] as string;
+      expect((await fetch(`${base}/api/orders/${orderId}/events`, {
+        headers: { Cookie: bCookie },
+      })).status).toBe(404);
+
+      const aCookie = signupA.headers["set-cookie"][0].split(";")[0] as string;
+      const stream = await fetch(`${base}/api/orders/${orderId}/events`, {
+        headers: { Cookie: aCookie },
+      });
+      expect(stream.status).toBe(200);
+      expect(stream.headers.get("content-type")).toContain("text/event-stream");
+      reader = stream.body!.getReader();
+      const decoder = new TextDecoder();
+      let received = "";
+      async function until(value: string) {
+        while (!received.includes(value)) {
+          const part = await reader!.read();
+          if (part.done) throw new Error(`Stream ended before ${value}`);
+          received += decoder.decode(part.value);
+        }
+      }
+      await until('"status":"PLACED"');
+      expect((await a.post(`/api/orders/${orderId}/cancel`)).status).toBe(200);
+      await until('"status":"CANCELLED"');
+    } finally {
+      if (reader) await reader.cancel();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  }, 30000);
 });
 
 describe("MCP over Streamable HTTP", () => {

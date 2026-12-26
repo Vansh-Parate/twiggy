@@ -387,8 +387,15 @@ export function createCommerceService(
 
   async function viewCart(userId: string) {
     const cart = await getCart(userId);
-    if (!cart) return { items: [], totalRupees: 0 };
+    if (!cart) return { items: [], totalRupees: 0, etaMinutes: null };
     const items = await getCartItems(cart.id);
+    if (items.length === 0) return { items: [], totalRupees: 0, etaMinutes: null };
+    const profile = await getProfile(userId);
+    const restaurant = await getRestaurant(items[0]!.dish.restaurantId);
+    const travelMinutes = Math.ceil(haversineKm(
+      { lat: restaurant.latitude, lng: restaurant.longitude },
+      destinationCoordinates(profile),
+    ) / speed * 60);
     return {
       items: items.map(({ dish, quantity }) => ({
         dishId: dish.id,
@@ -399,6 +406,7 @@ export function createCommerceService(
         lineTotalRupees: dish.priceRupees * quantity,
       })),
       totalRupees: items.reduce((sum, item) => sum + item.dish.priceRupees * item.quantity, 0),
+      etaMinutes: Math.max(...items.map((item) => item.dish.prepMinutes)) + travelMinutes,
     };
   }
 

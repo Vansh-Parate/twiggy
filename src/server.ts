@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
+import { resolve } from "node:path";
+import express from "express";
 import { Pool } from "pg";
 import { createApp } from "./app.js";
 import { startOrderSimulator } from "./simulator.js";
@@ -13,6 +15,8 @@ if (!Number.isInteger(port) || port <= 0) throw new Error("PORT must be a positi
 
 const pool = new Pool({ connectionString: databaseUrl });
 const { app, commerce } = createApp(pool);
+const webDist = resolve("web/dist");
+if (existsSync(webDist)) app.use(express.static(webDist));
 const server = app.listen(port, () => console.log(`Twiggy API listening on port ${port}`));
 const stopSimulator = startOrderSimulator(commerce);
 

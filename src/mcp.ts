@@ -29,6 +29,7 @@ const cartOutput = z.object({
     line_total_rupees: z.number().int(),
   })),
   total_rupees: z.number().int(),
+  eta_minutes: z.number().int().nullable(),
 });
 
 function compactCart(cart: Awaited<ReturnType<Commerce["viewCart"]>>) {
@@ -42,6 +43,7 @@ function compactCart(cart: Awaited<ReturnType<Commerce["viewCart"]>>) {
       line_total_rupees: item.lineTotalRupees,
     })),
     total_rupees: cart.totalRupees,
+    eta_minutes: cart.etaMinutes,
   };
 }
 

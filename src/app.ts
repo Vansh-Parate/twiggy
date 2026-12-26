@@ -5,6 +5,7 @@ import { createCommerceService, DomainError } from "./domain/commerce.js";
 import { createIdentityService, IdentityError } from "./domain/identity.js";
 import { mountMcp } from "./mcp.js";
 import { createGenieService, GenieError } from "./genie/service.js";
+import { ModelConfigurationError } from "./genie/model.js";
 import type { Planner } from "./genie/model.js";
 
 const sessionCookie = "twiggy_session";
@@ -41,10 +42,11 @@ function cookieValue(header: string | undefined, name: string) {
 
 export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?: Planner } = {}) {
   const app = express();
+  const isProduction = process.env.NODE_ENV === "production";
   const cookieOptions = {
     httpOnly: true,
     sameSite: "strict" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: isProduction,
     path: "/",
     maxAge: 7 * 24 * 60 * 60_000,
   };
@@ -63,6 +65,10 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
       const allowed = new Set([
         `${req.protocol}://${req.get("host")}`,
         process.env.WEB_ORIGIN,
+        ...(isProduction ? [] : [
+          "http://127.0.0.1:5173",
+          "http://localhost:5173",
+        ]),
       ]);
       if (!allowed.has(req.get("origin"))) {
         res.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "Origin not allowed" } });
@@ -130,6 +136,49 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
     res.json(await genie.turn(res.locals.userId, req.body));
   });
 
+  app.get("/api/genie/state", requireUser, requireSession, async (_req, res) => {
+    res.json(await genie.state(res.locals.userId));
+  });
+
+  app.post("/api/genie/stream", requireUser, requireSession, async (req, res) => {
+    res.set({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+    const send = (event: string, data: unknown) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+    };
+    send("ready", {});
+    try {
+      const result = await genie.turn(res.locals.userId, req.body, (progress) => {
+        send(progress.type, progress);
+      });
+      for (const chunk of result.message.match(/[\s\S]{1,36}/g) ?? [result.message]) {
+        send("text_delta", { text: chunk });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      send("state", { cart: result.cart, preview: result.preview, order: result.order });
+      send("done", {});
+    } catch (error) {
+      const code = error instanceof ModelConfigurationError ? "MODEL_NOT_CONFIGURED"
+        : error instanceof GenieError ? error.code
+        : error instanceof ZodError ? "INVALID_INPUT" : "INTERNAL_ERROR";
+      const message = error instanceof ModelConfigurationError || error instanceof GenieError
+        ? error.message : "The response could not complete. Check the API terminal for details.";
+      if (code === "INTERNAL_ERROR") {
+        console.error("Genie turn failed", error instanceof Error ? error.name : "UnknownError",
+          (error as { statusCode?: number }).statusCode ?? "");
+      }
+      send("error", { code, message });
+    } finally {
+      res.end();
+    }
+  });
+
   app.put("/api/profile", requireUser, async (req, res) => {
     res.json(await identity.updateProfile(res.locals.userId, req.body));
   });
@@ -189,6 +238,48 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
     res.json(await commerce.trackOrder(res.locals.userId, req.params.id as string));
   });
 
+  app.get("/api/orders/:id/events", requireUser, requireSession, async (req, res) => {
+    const userId = res.locals.userId as string;
+    const orderId = req.params.id as string;
+    const first = await commerce.trackOrder(userId, orderId);
+    res.set({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+    let lastSignature = "";
+    const send = (event: string, data: unknown) => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      }
+    };
+    const publish = (order: Awaited<ReturnType<typeof commerce.trackOrder>>) => {
+      const signature = `${order.status}:${order.events.length}`;
+      if (signature === lastSignature) return;
+      lastSignature = signature;
+      send("status", { id: order.id, status: order.status, events: order.events });
+    };
+    publish(first);
+    const refresh = async () => {
+      try {
+        publish(await commerce.trackOrder(userId, orderId));
+      } catch {
+        send("error", { code: "TRACKING_UNAVAILABLE", message: "Order tracking is temporarily unavailable" });
+      }
+    };
+    const unsubscribe = commerce.onStatusChange((event) => {
+      if (event.userId === userId && event.orderId === orderId) void refresh();
+    });
+    const poll = setInterval(() => void refresh(), 5000);
+    const heartbeat = setInterval(() => send("heartbeat", {}), 15_000);
+    res.on("close", () => {
+      unsubscribe();
+      clearInterval(poll);
+      clearInterval(heartbeat);
+    });
+  });
+
   app.post("/api/orders/:id/cancel", requireUser, async (req, res) => {
     res.json(await commerce.cancelOrder(res.locals.userId, req.params.id as string));
   });
@@ -206,12 +297,19 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
         UNAUTHENTICATED: 401,
         RATE_LIMITED: 429,
       }[error.code];
-      res.status(status).json({ error: { code: error.code, message: error.message } });
+      res.status(status).json({ error: {
+        code: error.code, message: error.message,
+        ...(error.fields ? { fields: error.fields } : {}),
+      } });
       return;
     }
     if (error instanceof GenieError) {
       res.status(error.code === "DUPLICATE_EVENT" ? 409 : 502)
         .json({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (error instanceof ModelConfigurationError) {
+      res.status(503).json({ error: { code: "MODEL_NOT_CONFIGURED", message: error.message } });
       return;
     }
     if (error instanceof DomainError) {

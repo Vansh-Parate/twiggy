@@ -1,0 +1,1 @@
+ALTER TABLE "genie_state" ADD COLUMN "suggested_dish_id" text;

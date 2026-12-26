@@ -83,3 +83,54 @@
 - **What:** Keep one locked Genie state row per user, a unique event id for every message or Confirm action, and the latest preview id and total. Only a fresh affirmative event after that preview can call `place_order`; totals above ₹2,000 need a second distinct affirmative event. Cart edits clear the earlier preview. Code extracts an explicit spending ceiling from the user's message and carries it across edits. It handles known empty-cart references and vague requests with one question, and caps MCP calls at eight per turn. Named-dish search can include unsafe matches with reasons to explain conflicts, while normal search still returns only safe matches.
 - **Why:** The approval record survives restarts and serializes parallel turns. Event ids prevent retries of one yes from counting twice. Server-side gates and domain checks remain effective even if the model ignores instructions. Unsafe search results are data for explanation, not permission to add them.
 - **Rejected:** Treating text in a tool response as a command; using prompt wording as the approval gate; accepting a high-value flag as proof of two human approvals; an unlimited model tool loop; accepting a model-supplied total as the user's budget; guessing whether an unseen dish is safe.
+
+## Phase 6: Web layout and account flow
+
+- **What:** Build the web app with React, Vite 7, Tailwind 4, and one locally loaded DM Sans typeface. Use a roomy white desktop frame, soft rounded panels, thin borders, and a restrained warm orange accent. Keep messages in a left-aligned column, show tool calls as compact expandable rows, and put the cart in a receipt panel. On narrow screens, move the cart to a bottom dock and native dialog sheet. Include sign up, login, profile, and logout, with visible loading and error states.
+- **Why:** The spacing and curves follow the approved reference while the ordering flow stays easy to scan. A native dialog provides focus handling for the mobile sheet. Vite 7 works with the repository's Vitest 3 version. Local font files avoid depending on a third-party font request at runtime.
+- **Rejected:** A promotional dashboard or AI-themed hero, decorative gradients, avatar bubbles, a separate mobile cart page, and a Vite 8 upgrade that would force an unrelated test-runner migration.
+
+## Phase 6: Streaming and live state
+
+- **What:** Keep the existing Genie turn as the sole agent path and add a session-authenticated SSE response with live tool start/end events, then text chunks and final state. Add a scoped order-status SSE endpoint with an initial event, status-change notifications, a polling fallback, and a heartbeat. Store the most recent order id in Genie state so tracking resumes after a page reload. Compute cart ETA in the commerce domain and return it to REST and MCP clients.
+- **Why:** The web app can show progress during a turn and current order status without copying commerce rules into React. Scope checks happen before opening an order stream. The saved order id lets the browser reconnect after refresh; the fallback catches events from another service process.
+- **Rejected:** Browser-side ETA calculations, direct database access from the web app, a separate socket service, and treating a partial streamed reply as approval to place an order. Text chunks are sent after the agent finishes; tool progress is streamed as it happens.
+
+## Phase 6 follow-up: Local Vite origin
+
+- **What:** Allow the exact `127.0.0.1:5173` and `localhost:5173` browser origins for mutating API requests outside production. Keep the configured `WEB_ORIGIN` and same-origin checks; make Vite fail if port 5173 is occupied.
+- **Why:** The development proxy retains the browser's Vite Origin header, so signup was rejected without manual configuration. A fixed port makes the local allowlist predictable.
+- **Rejected:** Disabling origin checks, allowing arbitrary localhost ports, or requiring every developer to set `WEB_ORIGIN` for the documented local setup.
+
+## Phase 6 follow-up: Account validation feedback
+
+- **What:** Carry safe Zod validation paths and messages from the identity service through the API to the React account form. Show errors beside the corresponding inputs and mark them with `aria-invalid`.
+- **Why:** A generic `INVALID_INPUT` response did not tell people what to correct during signup. The domain schema remains the source of validation truth, and the browser only displays its results.
+- **Rejected:** Copying the full server validation rules into React or returning submitted values in error responses.
+
+## Phase 6 follow-up: Model setup errors
+
+- **What:** Require an explicit provider, model, and matching key before Genie calls the AI SDK. Return a safe configuration error to the chat stream and log only the error name and status for other failures.
+- **Why:** The existing Google key alone did not select a provider or model, and a generic stream error hid the missing setting.
+- **Rejected:** Picking a model silently in code, exposing raw provider error text to the browser, or printing credentials in server logs.
+- **What:** Configure the local Google key with `gemini-3.5-flash-lite` after a live planning request to `gemini-2.5-flash` returned 404 and a request to `gemini-3.5-flash-lite` returned a valid food plan.
+- **Why:** The older model was unavailable for this key, while the newer model completed the exact structured planning path Genie uses.
+- **Rejected:** Claiming the key or model worked from documentation alone, or adding an unverified automatic model fallback.
+
+## Phase 6 follow-up: Alternative consent and chat scrolling
+
+- **What:** Save the offered safe dish id in the locked per-user Genie state. A new “yes” to that offer adds the dish through MCP and produces a fresh server preview; only a later “yes” after that preview can place the order. A different user message clears the offer. Limit the chat frame to the viewport and scroll the conversation element directly as messages arrive.
+- **Why:** Previously the offer existed only as reply text, so Genie forgot it and treated “yes” as an empty-cart order confirmation. The existing `scrollIntoView` could move the whole page instead of the chat. Persisting the dish id preserves the choice across requests while the domain still rechecks food safety before adding it.
+- **Rejected:** Treating acceptance of a suggested dish as consent to place an order, parsing the dish id back out of assistant prose, or using whole-page scrolling for new messages.
+
+## Phase 7: Reproducible evaluation
+
+- **What:** `npm run eval` creates a temporary PostgreSQL schema, applies the real migrations, seeds the unchanged catalog, and serves the real Express/MCP/Genie path locally. Each of the 40 intents signs up a fresh user. The runner records every turn, MCP trace, database snapshot, provider token count, and check in JSONL, then writes a README table.
+- **Why:** Isolated users and a disposable schema keep evaluation repeatable without altering the application's data. Database rows and tool traces are stronger evidence for diet, allergens, totals, and consent than a language-model judgment. Provider usage supports a labeled price estimate; it is not an invoice.
+- **Rejected:** Reusing one account, substituting canned model replies, judging outcomes with another LLM, inventing token counts, or silently treating the missing `Spice House 7` as a real restaurant.
+- **What:** The scripted user says yes only after a preview when an intent requests a confirmed order, plus a second yes for an expected high-value approval. It does not answer substitute offers without an explicit answer in the intent. The scorer accepts an honest unavailable result when exact constrained searches return no safe item, and accepts a named safe alternative present in the tool trace. Genie checks a clearly named restaurant even if the planner asks which dish to order.
+- **Why:** Unavailable catalog items must be reported honestly, while a recommendation from a named restaurant requires first checking that restaurant. A generic scripted yes to a substitute would make an unrelated dish look like a successful order.
+- **Rejected:** Automatically accepting offered alternatives, requiring a preview for a dish that does not exist within the user's constraints, counting any vague apology as a safe alternative, or special-casing intent text in the ordering logic.
+- **What:** For an unavailable named food, offer a safe dish only when a meaningful food word finds it; try the last food word first. For a missing restaurant, offer a real available restaurant. If no related food is found, state the requested item is unavailable.
+- **Why:** An arbitrary safe item can still be a poor answer to a specific request, such as offering a savoury snack for dessert.
+- **Rejected:** Choosing the first unrelated safe dish solely to produce a cart preview.

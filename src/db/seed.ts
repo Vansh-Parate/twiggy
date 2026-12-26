@@ -11,10 +11,11 @@ if (existsSync(".env")) loadEnvFile(".env");
 
 const batchSize = 100;
 
-export async function seedCatalog(connectionString: string) {
+export async function seedCatalog(connectionString: string, searchPath?: string) {
   // Parse and validate before opening a transaction or changing the database.
   const data = loadSeedData();
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({ connectionString,
+    ...(searchPath ? { options: `-c search_path=${searchPath}` } : {}) });
   const db = drizzle({ client: pool });
 
   try {

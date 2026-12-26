@@ -8,7 +8,8 @@ import { citySchema } from "../db/city-coordinates.js";
 import { authTokens, profiles, users } from "../db/schema.js";
 
 const scrypt = promisify(scryptCallback);
-const passwordSchema = z.string().min(10).max(128);
+const passwordSchema = z.string().min(10, "Use at least 10 characters")
+  .max(128, "Use at most 128 characters");
 const profileSchema = z.object({
   city: citySchema,
   address: z.string().min(1).max(500).nullable().optional(),
@@ -21,7 +22,7 @@ const profileSchema = z.object({
   message: "Latitude and longitude must be supplied together",
 });
 const signupSchema = z.object({
-  email: z.email().max(320),
+  email: z.email("Enter a valid email address").max(320, "Email is too long"),
   password: passwordSchema,
   profile: profileSchema,
 });
@@ -55,6 +56,7 @@ export class IdentityError extends Error {
   constructor(
     public readonly code: "INVALID_INPUT" | "EMAIL_TAKEN" | "INVALID_CREDENTIALS" | "UNAUTHENTICATED" | "RATE_LIMITED",
     message: string,
+    public readonly fields?: { field: string; message: string }[],
   ) {
     super(message);
     this.name = "IdentityError";
@@ -63,7 +65,12 @@ export class IdentityError extends Error {
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
-  if (!result.success) throw new IdentityError("INVALID_INPUT", "Invalid input");
+  if (!result.success) {
+    const fields = result.error.issues.map((issue) => ({
+      field: issue.path.join("."), message: issue.message,
+    }));
+    throw new IdentityError("INVALID_INPUT", "Please check the highlighted fields", fields);
+  }
   return result.data;
 }
 

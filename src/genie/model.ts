@@ -19,35 +19,48 @@ export const planSchema = z.object({
 });
 
 export type GeniePlan = z.infer<typeof planSchema>;
+export type ModelUsage = { inputTokens: number | null; outputTokens: number | null };
 export type Planner = (input: {
   message: string;
   profile: { city: string; diet: string; allergens: string[]; defaultBudgetRupees: number };
   cart: { items: Array<{ name: string; quantity: number }> };
   history: Array<{ role: "user" | "assistant"; text: string }>;
-}) => Promise<GeniePlan>;
+}, reportUsage?: (usage: ModelUsage) => void) => Promise<GeniePlan>;
+
+export class ModelConfigurationError extends Error {}
 
 function configuredModel(): LanguageModel {
   const provider = process.env.AI_PROVIDER;
   const model = process.env.AI_MODEL;
-  if (!provider || !model) throw new Error("AI_PROVIDER and AI_MODEL are required for Genie");
+  if (!provider || !model) {
+    throw new ModelConfigurationError("Set AI_PROVIDER and AI_MODEL in .env, then restart the API");
+  }
   switch (provider) {
-    case "openai": return createOpenAI({ apiKey: process.env.OPENAI_API_KEY })(model);
-    case "anthropic": return createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })(model);
-    case "google": return createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY })(model);
+    case "openai":
+      if (!process.env.OPENAI_API_KEY) throw new ModelConfigurationError("Set OPENAI_API_KEY in .env, then restart the API");
+      return createOpenAI({ apiKey: process.env.OPENAI_API_KEY })(model);
+    case "anthropic":
+      if (!process.env.ANTHROPIC_API_KEY) throw new ModelConfigurationError("Set ANTHROPIC_API_KEY in .env, then restart the API");
+      return createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })(model);
+    case "google":
+      if (!process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+        throw new ModelConfigurationError("Set GOOGLE_GENERATIVE_AI_API_KEY in .env, then restart the API");
+      }
+      return createGoogleGenerativeAI({ apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY })(model);
     case "openai-compatible": {
       if (!process.env.AI_BASE_URL || !process.env.AI_API_KEY) {
-        throw new Error("AI_BASE_URL and AI_API_KEY are required for openai-compatible Genie");
+        throw new ModelConfigurationError("Set AI_BASE_URL and AI_API_KEY in .env, then restart the API");
       }
       return createOpenAICompatible({ name: "configured", baseURL: process.env.AI_BASE_URL,
         apiKey: process.env.AI_API_KEY })(model);
     }
-    default: throw new Error("AI_PROVIDER must be openai, anthropic, google, or openai-compatible");
+    default: throw new ModelConfigurationError("AI_PROVIDER must be openai, anthropic, google, or openai-compatible");
   }
 }
 
 export function plannerForModel(model: LanguageModel): Planner {
-  return async (input) => {
-    const { output } = await generateText({
+  return async (input, reportUsage) => {
+    const result = await generateText({
       model,
       output: Output.object({ schema: planSchema }),
       maxOutputTokens: 500,
@@ -63,8 +76,11 @@ export function plannerForModel(model: LanguageModel): Planner {
       ].join(" "),
       prompt: JSON.stringify(input),
     });
-    return planSchema.parse(output);
+    reportUsage?.({ inputTokens: result.usage.inputTokens ?? null,
+      outputTokens: result.usage.outputTokens ?? null });
+    return planSchema.parse(result.output);
   };
 }
 
-export const planWithModel: Planner = (input) => plannerForModel(configuredModel())(input);
+export const planWithModel: Planner = (input, reportUsage) =>
+  plannerForModel(configuredModel())(input, reportUsage);

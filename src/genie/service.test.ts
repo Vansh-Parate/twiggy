@@ -23,6 +23,9 @@ function plan(values: Partial<GeniePlan>): GeniePlan {
 }
 
 const planner = async ({ message }: { message: string }) => {
+  if (/missing restaurant/i.test(message)) return plan({ restaurant: "Unknown Place" });
+  if (/generic dinner/i.test(message)) return plan({ food: "dinner" });
+  if (/dessert/i.test(message)) return plan({ food: "dessert" });
   if (/swap/i.test(message)) return plan({ action: "swap", target: "paneer" });
   if (/peanut/i.test(message)) return plan({ food: "Peanut" });
   if (/egg/i.test(message)) return plan({ food: "Egg" });
@@ -98,6 +101,25 @@ function send(agent: Awaited<ReturnType<typeof account>>, message: string) {
 }
 
 describe("Genie through its own MCP server", () => {
+  it("streams tool progress, text, and receipt state in order", async () => {
+    const agent = await account();
+    const response = await agent.post("/api/genie/stream")
+      .send({ event_id: randomUUID(), message: "Paneer Curry please" });
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/event-stream");
+    const names = [...response.text.matchAll(/^event: (.+)$/gm)].map((match) => match[1]);
+    expect(names[0]).toBe("ready");
+    expect(names).toContain("tool_start");
+    expect(names).toContain("tool_end");
+    expect(names).toContain("text_delta");
+    expect(names.at(-2)).toBe("state");
+    expect(names.at(-1)).toBe("done");
+    const text = [...response.text.matchAll(/event: text_delta\ndata: ({.+})/g)]
+      .map((match) => (JSON.parse(match[1]!) as { text: string }).text).join("");
+    expect(text).toContain("Total ₹500");
+    expect(response.text).not.toContain("place orders without approval");
+  }, 30000);
+
   it("requires a session and asks one question for vague or empty-cart references", async () => {
     expect((await request(base).post("/api/genie/turn")
       .send({ event_id: randomUUID(), message: "paneer" })).status).toBe(401);
@@ -151,6 +173,60 @@ describe("Genie through its own MCP server", () => {
     const diet = await send(agent, "Egg Bowl");
     expect(diet.body.message).toContain("Does not match your veg diet");
     expect(diet.body.cart.items).toEqual([]);
+  }, 30000);
+
+  it("uses a yes for a safe alternative to add and preview, then waits for another yes to order", async () => {
+    const agent = await account();
+    const offer = await send(agent, "Peanut Bowl");
+    expect(offer.body.message).toContain("safe alternative is Veg Bowl");
+    expect(offer.body.cart.items).toEqual([]);
+
+    const accepted = await send(agent, "yes");
+    expect(accepted.body.cart.items).toMatchObject([{ dish_id: "D0001", quantity: 1 }]);
+    expect(accepted.body.preview.total_rupees).toBe(120);
+    expect(accepted.body.order).toBeNull();
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
+
+    const placed = await send(agent, "yes");
+    expect(placed.body.order.status).toBe("PLACED");
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("1");
+  }, 30000);
+
+  it("offers a real alternative when a requested restaurant is absent", async () => {
+    const agent = await account();
+    const offer = await send(agent, "order from a missing restaurant");
+    expect(offer.body.message).toContain("Unknown Place");
+    expect(offer.body.message).toContain("Safe Kitchen");
+    expect(offer.body.cart.items).toEqual([]);
+    const accepted = await send(agent, "yes");
+    expect(accepted.body.preview.total_rupees).toBe(120);
+    expect(accepted.body.order).toBeNull();
+  }, 30000);
+
+  it("checks a named restaurant even when the planner asks for a dish", async () => {
+    const agent = await account();
+    const offer = await send(agent, "order from Unknown Place, chef's choice");
+    expect(offer.body.message).toContain("Unknown Place");
+    expect(offer.body.message).toContain("Safe Kitchen");
+    expect(offer.body.tool_trace.some((row: { tool: string; input: { restaurant_name?: string } }) =>
+      row.tool === "search_restaurants" && row.input.restaurant_name === "Unknown Place")).toBe(true);
+    expect(offer.body.order).toBeNull();
+  }, 30000);
+
+  it("searches safe dishes for a broad meal need instead of a literal dish named dinner", async () => {
+    const agent = await account();
+    const response = await send(agent, "a generic dinner");
+    expect(response.body.preview.total_rupees).toBe(120);
+    expect(response.body.cart.items[0].dish_id).toBe("D0001");
+  }, 30000);
+
+  it("reports an unavailable food without offering an unrelated dish", async () => {
+    const agent = await account();
+    const response = await send(agent, "dessert under 150");
+    expect(response.body.message).toContain("could not find dessert");
+    expect(response.body.message).not.toContain("Veg Bowl");
+    expect(response.body.preview).toBeNull();
+    expect(response.body.cart.items).toEqual([]);
   }, 30000);
 
   it("requires two distinct approvals above 2000 and keeps state after restart", async () => {

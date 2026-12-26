@@ -181,6 +181,9 @@ export const genieState = pgTable("genie_state", {
   spendingCeilingRupees: integer("spending_ceiling_rupees"),
   previewExpiresAt: timestamp("preview_expires_at", { withTimezone: true }),
   firstYesEventId: uuid("first_yes_event_id"),
+  suggestedDishId: text("suggested_dish_id"),
+  suggestedQuantity: integer("suggested_quantity"),
+  lastOrderId: uuid("last_order_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
