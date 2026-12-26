@@ -20,6 +20,7 @@ const orderId = z.uuid().describe("Order id returned by place_order");
 const confirmationId = z.uuid().describe("Confirmation id returned by preview_order");
 
 const cartOutput = z.object({
+  restaurant_name: z.string().nullable(),
   items: z.array(z.object({
     dish_id: dishId,
     restaurant_id: restaurantId,
@@ -34,6 +35,7 @@ const cartOutput = z.object({
 
 function compactCart(cart: Awaited<ReturnType<Commerce["viewCart"]>>) {
   return {
+    restaurant_name: cart.restaurantName,
     items: cart.items.map((item) => ({
       dish_id: item.dishId,
       restaurant_id: item.restaurantId,
@@ -294,6 +296,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         order_id: orderId,
         status: z.string(),
         total_rupees: z.number().int(),
+        estimated_delivery_at: z.iso.datetime().nullable(),
       }),
       annotations: { destructiveHint: true },
     },
@@ -302,7 +305,8 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         confirmationId: confirmation_id,
         confirmHighValue: confirm_high_value,
       });
-      return { order_id: order.id, status: order.status, total_rupees: order.totalRupees };
+      return { order_id: order.id, status: order.status, total_rupees: order.totalRupees,
+        estimated_delivery_at: order.estimatedDeliveryAt?.toISOString() ?? null };
     }),
   );
 
@@ -315,6 +319,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         order_id: orderId,
         status: z.string(),
         total_rupees: z.number().int(),
+        estimated_delivery_at: z.iso.datetime().nullable(),
         events: z.array(z.object({ status: z.string(), occurred_at: z.iso.datetime() })),
       }),
       annotations: { readOnlyHint: true },
@@ -325,6 +330,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         order_id: order.id,
         status: order.status,
         total_rupees: order.totalRupees,
+        estimated_delivery_at: order.estimatedDeliveryAt?.toISOString() ?? null,
         events: order.events.map((event) => ({
           status: event.status,
           occurred_at: event.occurredAt.toISOString(),

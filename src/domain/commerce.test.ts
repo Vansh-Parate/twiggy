@@ -319,12 +319,17 @@ describe("preview and placement", () => {
 describe("orders", () => {
   it("scopes tracking and cancellation and records status events", async () => {
     await service.addToCart(user, "D0001", 1);
+    const cart = await service.viewCart(user);
     const preview = await service.previewOrder(user, {});
     const order = await service.placeOrder(user, { confirmationId: preview.confirmationId });
+    const placed = await service.trackOrder(user, order.id);
+    expect(placed.estimatedDeliveryAt!.getTime() - placed.events[0]!.occurredAt.getTime())
+      .toBe(cart.etaMinutes! * 60_000);
     await expect(service.trackOrder(otherUser, order.id)).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
     await expect(service.cancelOrder(otherUser, order.id)).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
     await service.advanceOrderStatus(order.id);
     expect((await service.trackOrder(user, order.id)).status).toBe("ACCEPTED");
+    expect((await service.trackOrder(user, order.id)).estimatedDeliveryAt).toEqual(placed.estimatedDeliveryAt);
     expect((await service.trackOrder(user, order.id)).events.map((event) => event.status))
       .toEqual(["PLACED", "ACCEPTED"]);
     expect((await service.cancelOrder(user, order.id)).status).toBe("CANCELLED");

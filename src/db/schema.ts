@@ -127,6 +127,7 @@ export const orders = pgTable("orders", {
   deliveryAddress: text("delivery_address"),
   destinationLatitude: doublePrecision("destination_latitude").notNull(),
   destinationLongitude: doublePrecision("destination_longitude").notNull(),
+  estimatedDeliveryAt: timestamp("estimated_delivery_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

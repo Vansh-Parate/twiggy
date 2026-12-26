@@ -15,6 +15,7 @@ export const profileSchema = z.object({
   defaultBudgetRupees: z.number().int(),
 });
 export const cartSchema = z.object({
+  restaurantName: z.string().nullable(),
   items: z.array(z.object({
     dishId: z.string(), name: z.string(), quantity: z.number().int(),
     unitPriceRupees: z.number().int(), lineTotalRupees: z.number().int(),
@@ -32,9 +33,16 @@ export const previewSchema = z.object({
   items: z.array(z.object({ name: z.string(), quantity: z.number() })),
   destination_city: z.string(), delivery_address: z.string().nullable(),
 });
-export const orderSchema = z.object({ order_id: z.string(), status: z.string(), total_rupees: z.number() });
+export const orderSchema = z.object({ order_id: z.string(), status: z.string(), total_rupees: z.number(),
+  estimated_delivery_at: z.string().nullable() });
+export const recommendationSchema = z.object({
+  id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(),
+  eta_minutes: z.number().int(),
+  dishes: z.array(z.object({ id: z.string(), name: z.string(), price_rupees: z.number().int() })),
+});
 export const statusSchema = z.object({
   id: z.string(), status: z.string(),
+  estimatedDeliveryAt: z.string().nullable(),
   events: z.array(z.object({ status: z.string(), occurredAt: z.string() })),
 });
 
@@ -43,6 +51,7 @@ export type Cart = z.infer<typeof cartSchema>;
 export type GenieState = z.infer<typeof genieStateSchema>;
 export type Preview = z.infer<typeof previewSchema>;
 export type Order = z.infer<typeof orderSchema>;
+export type Recommendation = z.infer<typeof recommendationSchema>;
 export type OrderStatus = z.infer<typeof statusSchema>;
 export type ToolTrace = { tool: string; input: Record<string, unknown>; error: boolean; output?: unknown };
 
@@ -82,7 +91,8 @@ export type StreamEvent =
   | { event: "tool_start"; data: { tool: string; input: Record<string, unknown> } }
   | { event: "tool_end"; data: { trace: ToolTrace } }
   | { event: "text_delta"; data: { text: string } }
-  | { event: "state"; data: { cart: unknown; preview: Preview | null; order: Order | null } }
+  | { event: "state"; data: { cart: unknown; preview: Preview | null; order: Order | null;
+    recommendations: Recommendation[] } }
   | { event: "error"; data: { code: string; message: string } };
 
 const toolStartSchema = z.object({ tool: z.string(), input: z.record(z.string(), z.unknown()) });
@@ -90,7 +100,8 @@ const toolEndSchema = z.object({ trace: z.object({
   tool: z.string(), input: z.record(z.string(), z.unknown()), error: z.boolean(), output: z.unknown().optional(),
 }) });
 const streamStateSchema = z.object({ cart: z.unknown().nullable(),
-  preview: previewSchema.nullable(), order: orderSchema.nullable() });
+  preview: previewSchema.nullable(), order: orderSchema.nullable(),
+  recommendations: z.array(recommendationSchema).default([]) });
 
 export function parseStreamEvent(block: string): StreamEvent | null {
   const lines = block.split("\n");
@@ -109,7 +120,9 @@ export function parseStreamEvent(block: string): StreamEvent | null {
   }
 }
 
-export async function streamTurn(input: { event_id: string; message?: string; action?: "confirm" },
+export async function streamTurn(input: { event_id: string; message?: string;
+  action?: "confirm" | "add_dish" | "cart_item"; dish_id?: string;
+  change?: "increase" | "remove" },
   onEvent: (event: StreamEvent) => void) {
   const response = await fetch("/api/genie/stream", {
     method: "POST", credentials: "same-origin",

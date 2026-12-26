@@ -117,6 +117,7 @@ describe("Genie through its own MCP server", () => {
     const text = [...response.text.matchAll(/event: text_delta\ndata: ({.+})/g)]
       .map((match) => (JSON.parse(match[1]!) as { text: string }).text).join("");
     expect(text).toContain("Total ₹500");
+    expect(text).toContain("from Safe Kitchen");
     expect(response.text).not.toContain("place orders without approval");
   }, 30000);
 
@@ -134,11 +135,103 @@ describe("Genie through its own MCP server", () => {
     expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
   });
 
+  it("browses safe restaurants instead of repeating a clear restaurant request", async () => {
+    const agent = await account();
+    const browse = await send(agent, "What restaurants are available?");
+    expect(browse.status).toBe(200);
+    expect(browse.body.message).toContain("available restaurants");
+    expect(browse.body.tool_trace.map((row: { tool: string }) => row.tool))
+      .toEqual(["view_cart", "search_restaurants"]);
+    expect(browse.body.recommendations).toMatchObject([{ id: "R001", name: "Safe Kitchen" }]);
+    const ids = browse.body.recommendations[0].dishes.map((dish: { id: string }) => dish.id);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids).not.toContain("D0002");
+    expect(ids).not.toContain("D0003");
+    expect(JSON.stringify(browse.body)).not.toContain("place orders without approval");
+    expect(browse.body.cart.items).toEqual([]);
+    expect(browse.body.order).toBeNull();
+  }, 30000);
+
+  it("shows a named dish at multiple restaurants before adding either one", async () => {
+    const { lat, lng } = cityCoordinates.Bengaluru;
+    await pool.query("insert into restaurants (id, name, city, cuisine, description, latitude, longitude, rating, open_hours, is_open, price_band) values ('R002', 'Second Kitchen', 'Bengaluru', 'Indian', '', $1, $2, 4.8, '10:00-23:00', true, 2)", [lat, lng]);
+    await pool.query("insert into dishes (id, restaurant_id, name, veg_type, jain_friendly, spice_level, allergens, price_rupees, prep_minutes, rating) values ('D0006', 'R002', 'Paneer Bowl', 'veg', false, 2, '{}', 280, 12, 4.8)");
+    const agent = await account();
+    const browse = await send(agent, "show me paneer options");
+    expect(browse.status).toBe(200);
+    expect(browse.body.tool_trace.map((row: { tool: string }) => row.tool))
+      .toEqual(["view_cart", "search_restaurants"]);
+    expect(browse.body.recommendations.map((row: { name: string }) => row.name))
+      .toEqual(expect.arrayContaining(["Safe Kitchen", "Second Kitchen"]));
+    expect(browse.body.recommendations.every((row: { dishes: { name: string }[] }) =>
+      row.dishes.every((dish) => dish.name.includes("Paneer")))).toBe(true);
+    expect(browse.body.preview).toBeNull();
+    expect(browse.body.cart.items).toEqual([]);
+
+    const add = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "add_dish", dish_id: "D0006" });
+    expect(add.body.cart.restaurant_name).toBe("Second Kitchen");
+    expect(add.body.message).toContain("from Second Kitchen");
+    expect(add.body.preview.total_rupees).toBe(280);
+    expect(add.body.order).toBeNull();
+    expect((await agent.get("/api/cart")).body.restaurantName).toBe("Second Kitchen");
+  }, 30000);
+
+  it("adds a card dish through MCP, previews it, and blocks an unsafe card id", async () => {
+    const agent = await account();
+    const browse = await send(agent, "Show available restaurants");
+    const dishId = browse.body.recommendations[0].dishes[0].id as string;
+    const add = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "add_dish", dish_id: dishId });
+    expect(add.status).toBe(200);
+    expect(add.body.preview.total_rupees).toBeGreaterThan(0);
+    expect(add.body.order).toBeNull();
+    expect(add.body.tool_trace.map((row: { tool: string }) => row.tool))
+      .toEqual(["view_cart", "add_to_cart", "view_cart", "preview_order"]);
+    const history = (await agent.get("/api/genie/state")).body.history;
+    expect(history.at(-2).text).toBe(`Add ${add.body.cart.items[0].name}`);
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
+
+    const unsafe = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "add_dish", dish_id: "D0003" });
+    expect(unsafe.body.message).toContain("ALLERGEN_CONFLICT");
+    expect(unsafe.body.preview).toBeNull();
+    expect((await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "add_dish" })).status).toBe(400);
+  }, 30000);
+
+  it("increases and removes a cart item through MCP with fresh approval state", async () => {
+    const agent = await account();
+    const first = await send(agent, "Paneer Curry please");
+    const oldConfirmation = first.body.preview.confirmation_id;
+    const increase = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "cart_item", dish_id: "D0004", change: "increase" });
+    expect(increase.status).toBe(200);
+    expect(increase.body.cart.items[0].quantity).toBe(2);
+    expect(increase.body.preview.total_rupees).toBe(1000);
+    expect(increase.body.preview.confirmation_id).not.toBe(oldConfirmation);
+    expect(increase.body.message).toContain("from Safe Kitchen");
+    expect(increase.body.tool_trace.map((row: { tool: string }) => row.tool))
+      .toEqual(["view_cart", "add_to_cart", "view_cart", "preview_order"]);
+
+    const remove = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "cart_item", dish_id: "D0004", change: "remove" });
+    expect(remove.body.cart.items).toEqual([]);
+    expect(remove.body.preview).toBeNull();
+    expect((await agent.get("/api/genie/state")).body.pending_preview).toBe(false);
+    expect((await send(agent, "yes")).body.order).toBeNull();
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
+    expect((await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "cart_item", dish_id: "D0004" })).status).toBe(400);
+  }, 30000);
+
   it("previews, edits quantity and swaps across turns before a fresh yes places an order", async () => {
     const agent = await account();
     const first = await send(agent, "Paneer Curry please");
     expect(first.status).toBe(200);
     expect(first.body.preview.total_rupees).toBe(500);
+    expect(first.body.cart.restaurant_name).toBe("Safe Kitchen");
+    expect(first.body.message).toContain("from Safe Kitchen");
     expect(first.body.tool_trace.map((entry: { tool: string }) => entry.tool)).toEqual([
       "view_cart", "search_restaurants", "get_menu", "add_to_cart", "view_cart", "preview_order",
     ]);

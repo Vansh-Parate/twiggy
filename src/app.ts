@@ -161,7 +161,8 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
         send("text_delta", { text: chunk });
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
-      send("state", { cart: result.cart, preview: result.preview, order: result.order });
+      send("state", { cart: result.cart, preview: result.preview, order: result.order,
+        recommendations: result.recommendations });
       send("done", {});
     } catch (error) {
       const code = error instanceof ModelConfigurationError ? "MODEL_NOT_CONFIGURED"
@@ -258,7 +259,8 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
       const signature = `${order.status}:${order.events.length}`;
       if (signature === lastSignature) return;
       lastSignature = signature;
-      send("status", { id: order.id, status: order.status, events: order.events });
+      send("status", { id: order.id, status: order.status,
+        estimatedDeliveryAt: order.estimatedDeliveryAt, events: order.events });
     };
     publish(first);
     const refresh = async () => {

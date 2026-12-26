@@ -10,13 +10,20 @@ import { planWithModel, planSchema, type ModelUsage, type Planner } from "./mode
 const turnSchema = z.object({
   event_id: z.uuid(),
   message: z.string().trim().min(1).max(1000).optional(),
-  action: z.literal("confirm").optional(),
-}).strict().refine((value) => Boolean(value.message) !== Boolean(value.action));
+  action: z.enum(["confirm", "add_dish", "cart_item"]).optional(),
+  dish_id: z.string().regex(/^D\d{4}$/).optional(),
+  change: z.enum(["increase", "remove"]).optional(),
+}).strict().refine((value) => value.action === "add_dish"
+  ? Boolean(value.dish_id) && !value.message && !value.change
+  : value.action === "cart_item" ? Boolean(value.dish_id) && Boolean(value.change) && !value.message
+    : value.action === "confirm" ? !value.message && !value.dish_id && !value.change
+      : Boolean(value.message) && !value.dish_id && !value.change);
 const profileSchema = z.object({
   city: z.string(), diet: z.string(), allergens: z.array(z.string()),
   defaultBudgetRupees: z.number().int(),
 });
 const cartSchema = z.object({
+  restaurant_name: z.string().nullable(),
   items: z.array(z.object({
     dish_id: z.string(), restaurant_id: z.string(), name: z.string(), quantity: z.number().int(),
     unit_price_rupees: z.number().int(), line_total_rupees: z.number().int(),
@@ -26,13 +33,19 @@ const cartSchema = z.object({
 });
 const searchSchema = z.object({
   restaurants: z.array(z.object({
-    id: z.string(), name: z.string(), cuisine: z.string(),
+    id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(),
     matching_dishes: z.array(z.object({
       id: z.string(), name: z.string(), price_rupees: z.number().int(),
-      spice_level: z.number().int(), can_add: z.boolean(), unsafe_reasons: z.array(z.string()),
+      spice_level: z.number().int(), eta_minutes: z.number().int(),
+      can_add: z.boolean(), unsafe_reasons: z.array(z.string()),
     })),
   })),
 });
+const recommendationSchema = z.array(z.object({
+  id: z.string(), name: z.string(), cuisine: z.string(), rating: z.number(),
+  eta_minutes: z.number().int(),
+  dishes: z.array(z.object({ id: z.string(), name: z.string(), price_rupees: z.number().int() })),
+}));
 const menuSchema = z.object({
   dishes: z.array(z.object({
     id: z.string(), name: z.string(), price_rupees: z.number().int(),
@@ -44,7 +57,8 @@ const previewSchema = z.object({
   items: z.array(z.object({ name: z.string(), quantity: z.number().int() })),
   destination_city: z.string(), delivery_address: z.string().nullable(),
 });
-const orderSchema = z.object({ order_id: z.uuid(), status: z.string(), total_rupees: z.number().int() });
+const orderSchema = z.object({ order_id: z.uuid(), status: z.string(), total_rupees: z.number().int(),
+  estimated_delivery_at: z.iso.datetime().nullable() });
 
 type Identity = ReturnType<typeof createIdentityService>;
 type Cart = z.infer<typeof cartSchema>;
@@ -143,7 +157,9 @@ export function createGenieService(
         if (duplicate) throw new GenieError("DUPLICATE_EVENT", "This message was already handled");
         await tx.insert(genieEvents).values({ id: input.event_id, userId });
 
-        const userText = input.message ?? "[Confirm button]";
+        let userText = input.message ?? (input.action === "add_dish"
+          ? `[Add dish ${input.dish_id}]` : input.action === "cart_item"
+            ? `[Change cart item ${input.dish_id}]` : "[Confirm button]");
         let pendingId = state.pendingConfirmationId;
         let previewTotal = state.previewTotalRupees;
         let previewExpires = state.previewExpiresAt;
@@ -154,7 +170,8 @@ export function createGenieService(
         let ceiling = state.spendingCeilingRupees;
 
         async function finish(message: string, cart: Cart | null = null, preview: Preview | null = null,
-          order: z.infer<typeof orderSchema> | null = null) {
+          order: z.infer<typeof orderSchema> | null = null,
+          recommendations: z.infer<typeof recommendationSchema> = []) {
           const history = [...state.history, { role: "user" as const, text: userText },
             { role: "assistant" as const, text: message }].slice(-12);
           await tx.update(genieState).set({
@@ -164,7 +181,8 @@ export function createGenieService(
             lastOrderId,
             spendingCeilingRupees: ceiling, updatedAt: new Date(),
           }).where(eq(genieState.userId, userId));
-          return { message, cart, preview, order, tool_trace: trace, model_usage: modelUsage };
+          return { message, cart, preview, order, recommendations,
+            tool_trace: trace, model_usage: modelUsage };
         }
 
         function clearPreview() {
@@ -182,7 +200,8 @@ export function createGenieService(
           previewExpires = new Date(preview.expires_at);
           firstYes = null;
           const items = preview.items.map((item) => `${item.quantity} × ${item.name}`).join(", ");
-          const text = `Preview: ${items}. Total ₹${preview.total_rupees} to ${preview.destination_city}. Reply yes or press Confirm to place the order.`;
+          const source = cart.restaurant_name ? ` from ${cart.restaurant_name}` : "";
+          const text = `Preview${source}: ${items}. Total ₹${preview.total_rupees} to ${preview.destination_city}. Reply yes or press Confirm to place the order.`;
           return finish(text, cart, preview);
         }
 
@@ -239,6 +258,48 @@ export function createGenieService(
         if (!profile.city || !profile.diet || !Array.isArray(profile.allergens)) {
           return finish("What city, diet, and allergies should I use before ordering?", cart);
         }
+        if (input.action === "cart_item") {
+          const item = cart.items.find((entry) => entry.dish_id === input.dish_id);
+          if (!item) return finish("That dish is no longer in your cart.", cart);
+          userText = `${input.change === "increase" ? "Add one more" : "Remove"} ${item.name}`;
+          let changed = false;
+          try {
+            await call("add_to_cart", { dish_id: item.dish_id,
+              quantity: input.change === "increase" ? 1 : 0 }, cartSchema);
+            changed = true;
+            return await previewCart(await call("view_cart", {}, cartSchema));
+          } catch (error) {
+            if (error instanceof GenieError && error.code === "MCP_ERROR") {
+              const current = changed ? await call("view_cart", {}, cartSchema) : cart;
+              const message = changed ? `Cart updated, but preview failed: ${error.message}.`
+                : `I could not change that item: ${error.message}.`;
+              return finish(message, current);
+            }
+            throw error;
+          }
+        }
+        if (input.action === "add_dish") {
+          suggestedDishId = null;
+          suggestedQuantity = null;
+          clearPreview();
+          let added = false;
+          try {
+            await call("add_to_cart", { dish_id: input.dish_id!, quantity: 1 }, cartSchema);
+            added = true;
+            const updated = await call("view_cart", {}, cartSchema);
+            const chosen = updated.items.find((item) => item.dish_id === input.dish_id);
+            if (chosen) userText = `Add ${chosen.name}`;
+            return await previewCart(updated);
+          } catch (error) {
+            if (error instanceof GenieError && error.code === "MCP_ERROR") {
+              const current = added ? await call("view_cart", {}, cartSchema) : cart;
+              const message = added ? `Cart updated, but preview failed: ${error.message}.`
+                : `I could not add that dish: ${error.message}.`;
+              return finish(message, current);
+            }
+            throw error;
+          }
+        }
         const reference = input.message ? exactReference(input.message) : null;
         if (reference !== null && cart.items.length === 0) {
           return finish("Which dish would you like two of?", cart);
@@ -262,6 +323,15 @@ export function createGenieService(
           plan = planSchema.parse({ ...plan, action: "find_food", restaurant: namedRestaurant,
             question: null });
         }
+        const browseRequest = /\b(restaurants?|places to eat)\b/i.test(input.message ?? "")
+          && /\b(available|open|nearby|near me|show|list|browse|find|what|which)\b/i.test(input.message ?? "");
+        const browseFoodRequest = /\b(search|browse|show|options?|available)\b/i.test(input.message ?? "")
+          && !/\b(order|add|buy)\b/i.test(input.message ?? "")
+          && Boolean(plan.food || plan.cuisine);
+        if (browseRequest || browseFoodRequest) {
+          plan = planSchema.parse({ ...plan, action: "browse_restaurants", restaurant: null,
+            question: null });
+        }
         const userCeiling = explicitCeiling(input.message ?? "");
         if (plan.action === "find_food") ceiling = userCeiling;
         else if (userCeiling !== null) ceiling = userCeiling;
@@ -272,6 +342,31 @@ export function createGenieService(
 
         let cartChanged = false;
         try {
+          if (plan.action === "browse_restaurants") {
+            const matches = await call("search_restaurants", {
+              ...(plan.food ? { dish_name: plan.food } : {}),
+              ...(plan.cuisine ? { cuisine: plan.cuisine } : {}),
+              ...(plan.maxEta !== null ? { max_eta_minutes: plan.maxEta } : {}),
+              ...(userCeiling !== null ? { max_price_rupees: userCeiling } : {}),
+              limit: 6,
+            }, searchSchema);
+            const recommendations = recommendationSchema.parse(matches.restaurants.flatMap((restaurant) => {
+              const safeDishes = restaurant.matching_dishes.filter((dish) => dish.can_add);
+              if (safeDishes.length === 0) return [];
+              return [{ id: restaurant.id, name: restaurant.name, cuisine: restaurant.cuisine,
+                rating: restaurant.rating,
+                eta_minutes: Math.min(...safeDishes.map((dish) => dish.eta_minutes)),
+                dishes: safeDishes.map((dish) => ({ id: dish.id, name: dish.name,
+                  price_rupees: dish.price_rupees })) }];
+            }));
+            const target = plan.food ?? plan.cuisine;
+            const message = recommendations.length
+              ? target ? `Here are ${target} options from available restaurants in ${profile.city}. Choose one to add to your cart.`
+                : `Here are a few available restaurants in ${profile.city}. Choose a dish to add to your cart.`
+              : target ? `I could not find safe ${target} options at an open restaurant in ${profile.city}.`
+                : `I could not find an open restaurant with safe dishes in ${profile.city}.`;
+            return finish(message, cart, null, null, recommendations);
+          }
           if (plan.action === "set_quantity") {
             const matches = cart.items.filter((item) => !plan.target
               || item.name.toLowerCase().includes(plan.target.toLowerCase()));

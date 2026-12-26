@@ -64,6 +64,23 @@ button:disabled { cursor: not-allowed; opacity: .54; }
 .user-message .message-label { margin-bottom: 4px; }
 .assistant-message { padding: 2px 0 2px 3px; }
 .message-waiting { margin: 0; color: var(--muted); font-size: 14px; }
+.message-with-cards { max-width: 100%; }
+.restaurant-cards { display: flex; gap: 13px; overflow-x: auto; max-width: 100%; margin-top: 18px; padding: 2px 2px 12px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.restaurant-cards::-webkit-scrollbar { display: none; }
+.restaurant-card { flex: 0 0 264px; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: #fffefa; scroll-snap-align: start; }
+.restaurant-photo { position: relative; height: 150px; overflow: hidden; background: var(--warm); }
+.restaurant-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.restaurant-photo span { position: absolute; bottom: 9px; left: 10px; padding: 4px 7px; border-radius: 6px; background: #fffefa; color: var(--muted); font-size: 10px; }
+.restaurant-card-body { padding: 14px 15px 8px; }
+.restaurant-card h3 { margin: 0 0 5px; font-size: 16px; line-height: 1.3; letter-spacing: -.02em; }
+.restaurant-meta { margin: 0 0 10px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.dish-picks { margin: 0; padding: 0; list-style: none; }
+.dish-picks li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.dish-picks li > span { min-width: 0; display: grid; gap: 2px; }
+.dish-picks strong { font-size: 12px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.dish-picks small { color: var(--muted); font-size: 11px; }
+.dish-add { flex: none; min-height: 33px; padding: 0 11px; border: 1px solid #e2bfae; border-radius: 9px; background: #fff7f2; color: var(--accent); font-size: 12px; font-weight: 700; }
+.dish-add:hover:not(:disabled) { background: #fbe8dd; }
 .empty-chat { width: min(560px, 100%); padding: 48px 0; }
 .empty-chat p { font-size: 19px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 8px; }
 .empty-chat span { color: var(--muted); font-size: 14px; }
@@ -87,13 +104,29 @@ button:disabled { cursor: not-allowed; opacity: .54; }
 .composer textarea::placeholder { color: #92958e; }
 .send-button { min-width: 74px; }
 .composer-note { margin: 10px 0 0; text-align: center; color: #858981; font-size: 11px; }
-.order-strip { display: flex; align-items: center; gap: 9px; border-bottom: 1px solid var(--line); padding: 11px 3px; color: var(--muted); font-size: 12px; }
-.order-strip strong { color: var(--ink); text-transform: capitalize; }
-.status-indicator { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-.order-short-id { margin-left: auto; color: #969991; }
-.tracking-note { margin: 5px 0; color: var(--muted); font-size: 12px; }
+.order-tracking { flex: none; margin: 10px 2px 0; padding: 9px 14px 7px; border: 1px solid #e9d5c7; border-radius: 15px; background: #fff9f4; }
+.order-tracking-top { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+.order-tracking h2 { margin: 0; font-size: 16px; line-height: 1.2; letter-spacing: -.04em; }
+.order-reference { margin: 10px 0 0; color: var(--muted); font-size: 11px; }
+.order-arrival { display: flex; flex-direction: column; align-items: end; gap: 3px; white-space: nowrap; }
+.order-arrival strong { color: var(--accent); font-size: 16px; letter-spacing: -.04em; }
+.order-arrival span { color: var(--muted); font-size: 10px; }
+.order-progress { height: 4px; overflow: hidden; margin-top: 7px; border-radius: 999px; background: #ebded4; }
+.order-progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .3s ease; }
+.order-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; }
+.order-steps li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px; }
+.order-steps li.complete { color: var(--ink); font-weight: 700; }
+.step-mark { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #bfc1b9; background: #fff; }
+.order-steps li.complete .step-mark { border-color: var(--accent); background: var(--accent); }
+.order-cancelled { border-color: var(--line); background: #f7f7f3; }
+.order-cancelled .order-arrival strong { color: var(--ink); }
+.order-details { margin-top: 5px; }
+.order-details summary { width: fit-content; color: var(--accent); font-size: 11px; font-weight: 700; cursor: pointer; }
+.tracking-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
 
 .desktop-receipt { align-self: start; border: 1px solid var(--line); border-radius: 24px; background: #fffefa; box-shadow: 0 8px 28px rgba(34, 33, 24, .035); }
+.receipt-restaurant { margin: -9px 0 15px; color: var(--muted); font-size: 12px; }
+.receipt-restaurant strong { color: var(--ink); font-weight: 700; }
 .receipt-content { padding: 25px 24px 22px; }
 .receipt-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 23px; }
 .receipt-heading h2 { margin: 0; font-size: 22px; line-height: 1.1; letter-spacing: -.045em; }
@@ -103,6 +136,10 @@ button:disabled { cursor: not-allowed; opacity: .54; }
 .empty-cart span { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .receipt-items { border-top: 1px dashed #d7d8d1; border-bottom: 1px dashed #d7d8d1; padding: 7px 0; max-height: 340px; overflow-y: auto; }
 .receipt-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 6px; align-items: start; padding: 10px 0; font-size: 13px; line-height: 1.45; }
+.receipt-item-actions { grid-column: 2 / -1; display: flex; justify-content: flex-end; gap: 5px; }
+.receipt-item-actions button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 17px; line-height: 1; cursor: pointer; }
+.receipt-item-actions button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.receipt-item-actions button:disabled { opacity: .5; cursor: default; }
 .receipt-item .quantity { color: var(--accent); font-weight: 700; }
 .item-name { overflow-wrap: anywhere; }
 .item-price { font-weight: 600; white-space: nowrap; }
@@ -172,10 +209,21 @@ form input[aria-invalid="true"], form select[aria-invalid="true"] { border-color
   .city-label { display: none; }
   .conversation { padding: 23px 0 90px; }
   .message { max-width: 94%; margin-bottom: 23px; }
+  .message-with-cards { max-width: 100%; }
+  .restaurant-cards { margin-right: -18px; padding-right: 18px; }
+  .restaurant-card { flex-basis: min(78vw, 280px); }
   .message-text { font-size: 14px; line-height: 1.65; }
   .user-message { padding: 12px 14px; border-radius: 16px; }
   .empty-chat { padding: 40px 0; }
   .empty-chat p { font-size: 17px; }
+  .order-tracking { margin: 10px 0 0; padding: 9px 12px 7px; border-radius: 15px; }
+  .order-tracking-top { gap: 9px; }
+  .order-tracking h2 { font-size: 15px; }
+  .order-reference { font-size: 10px; }
+  .order-arrival strong { font-size: 15px; }
+  .order-arrival span { font-size: 10px; }
+  .order-progress { margin-top: 6px; height: 4px; }
+  .order-details .order-steps { grid-template-columns: 1fr; gap: 8px; margin-top: 11px; }
   .composer { border-radius: 16px; padding: 6px; flex: none; }
   .composer textarea { font-size: 14px; padding: 9px 7px; }
   .send-button { min-width: 68px; min-height: 41px; }

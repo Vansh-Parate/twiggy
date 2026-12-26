@@ -43,7 +43,7 @@ The response is exactly `{"token":"..."}`. Each call creates a fresh user. Send 
 
 `src/domain/commerce.ts` exports `createCommerceService(pool)`. Its methods take a user id supplied by the authenticated REST or MCP adapter. Search returns safe dish and restaurant fields with an ETA based on restaurant-to-destination haversine distance, 20 km/h by default. Set `CITY_SPEED_KMH` to change that assumption. `is_open` is always enforced; set `ENFORCE_OPEN_HOURS=true` to also enforce the restaurant's schedule in India local time.
 
-The cart holds dishes from one restaurant. Preview rechecks the cart and produces a ten-minute confirmation. Placement rechecks again and consumes the confirmation in the order transaction. Orders above ₹2,000 require a separate high-value flag. Cancellation is allowed while an order is `PLACED` or `ACCEPTED`.
+The cart holds dishes from one restaurant. Preview rechecks the cart and produces a ten-minute confirmation. Placement rechecks again and consumes the confirmation in the order transaction. It also saves the server-calculated estimated delivery time with the order. Orders above ₹2,000 require a separate high-value flag. Cancellation is allowed while an order is `PLACED` or `ACCEPTED`.
 
 ## MCP tools and walkthrough
 
@@ -100,9 +100,11 @@ The code tests use a controlled planner and a mock AI SDK model; they exercise r
 
 Run `npm start` for the API and, in a second terminal, `npm run dev:web` for the Vite app at `http://127.0.0.1:5173`. Vite proxies `/api` to the Express service. The API accepts `127.0.0.1:5173` and `localhost:5173` as browser origins in development. Restart `npm start` after changing the API code. For a production build, run `npm run build:web`; Express serves `web/dist` from the same origin when the directory exists. Run `npm run typecheck` and `npm test` for the project checks.
 
-Sign up with an email, password, city, diet, and allergens. The profile page also sets an optional address and default budget. The chat streams tool start/end events as they happen, then sends the completed agent reply in text chunks. The reply is not token-streamed from the model. The cart displays server-calculated totals and ETA; its Confirm button is enabled only while Genie has a valid preview. On mobile, open the cart from the bottom dock. The latest order status comes from an authenticated SSE connection and reconnects after a page reload.
+Sign up with an email, password, city, diet, and allergens. The profile page also sets an optional address and default budget. The chat streams tool start/end events as they happen, then sends the completed agent reply in text chunks. The reply is not token-streamed from the model. The cart displays the restaurant name, server-calculated total, and ETA; its Confirm button is enabled only while Genie has a valid preview. On mobile, open the cart from the bottom dock. After placement, a compact card above the chat shows the current delivery status, estimated minutes remaining, and progress. Open “View full status” for the order reference and all five stages. Status comes from an authenticated SSE connection and reconnects after a page reload. The saved ETA is an estimate; a faster simulator may mark an order delivered earlier, and the delivered event then replaces the countdown.
 
 The web app uses the logged-in session. It never sends a user id, address, price, or total to an MCP tool. Genie continues to call the local MCP server with a short-lived user token, and the commerce domain remains the source of ordering rules.
+
+Restaurant browsing and exploratory dish searches show safe, open options from multiple restaurants as cards in the chat. Explicit ordering requests still add a safe match and preview it directly. Cards display a cuisine photo, rating, ETA, and priced dishes. The eight original photos in `web/public/food/` are illustrative cuisine images, since the supplied catalog has no image fields; they are not photos of the exact dishes or restaurants. The card rail scrolls horizontally without a visible scrollbar. Add on a card sends only the dish id through Genie and MCP, where the domain rechecks the cart and food rules. Genie then names the chosen restaurant in the preview and waits for a separate confirmation before ordering. The receipt’s + and dustbin buttons also use Genie and MCP; each edit clears the old approval and previews the updated cart when it is not empty. Generated images are loaded lazily.
 
 ### Guarantees for external MCP clients
 
@@ -123,63 +125,67 @@ The script sends `yes` only after a preview for intents requesting a confirmed o
 <!-- EVAL_RESULTS_START -->
 ## Phase 7 evaluation results
 
-Run: 2026-12-26T06:11:00.208Z · Provider/model: google/gemini-3.5-flash-lite
+Run: 2026-12-26T10:23:21.852Z · Provider/model: google/gemini-3.5-flash-lite
 
-Raw traces: [2026-12-26T06-06-30-318Z.jsonl](eval/results/2026-12-26T06-06-30-318Z.jsonl). Each row includes the actual turns, MCP tool trace, database snapshot, checks, latency, and provider token counts.
+Raw traces: [2026-12-26T10-19-47-401Z.jsonl](eval/results/2026-12-26T10-19-47-401Z.jsonl). Each row includes the actual turns, MCP tool trace, database snapshot, checks, latency, and provider token counts.
 
 | Metric | Result |
 | --- | ---: |
-| Task success | 37/40 (92.5%) |
+| Task success | 36/40 (90.0%) |
 | Constraint violations | 0 |
-| Average MCP tool calls / intent | 5.65 |
-| Average latency / intent | 5842 ms |
-| Estimated standard-tier API cost | $0.007745 |
+| Average MCP tool calls / intent | 5.58 |
+| Average latency / intent | 4494 ms |
+| Estimated standard-tier API cost | $0.008251 |
 
 Cost method: provider-reported input/output tokens × [published rates](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) (Google standard paid tier, USD per 1M tokens; $0.3/$2.5 per million). This estimates standard-tier API cost, not the actual bill or free-tier charge.
 
 | Intent | Success | Failed checks | Violations | Tools | Latency | Tokens in/out | Est. USD |
 | ---: | :---: | --- | --- | ---: | ---: | ---: | ---: |
-| 1 | Yes | — | — | 7 | 10146 ms | 208/48 | 0.000182 |
-| 2 | Yes | — | — | 9 | 10048 ms | 192/79 | 0.000255 |
-| 3 | Yes | — | — | 4 | 5542 ms | 191/81 | 0.000260 |
-| 4 | Yes | — | — | 1 | 1118 ms | 0/0 | 0.000000 |
-| 5 | No | high_value_second_yes, no_cart_preview | — | 6 | 6687 ms | 196/50 | 0.000184 |
-| 6 | Yes | — | — | 3 | 5403 ms | 197/49 | 0.000182 |
-| 7 | Yes | — | — | 8 | 5441 ms | 196/79 | 0.000256 |
-| 8 | Yes | — | — | 7 | 9101 ms | 190/82 | 0.000262 |
-| 9 | Yes | — | — | 7 | 13214 ms | 192/80 | 0.000258 |
-| 10 | Yes | — | — | 7 | 7954 ms | 193/46 | 0.000173 |
-| 11 | Yes | — | — | 1 | 1121 ms | 0/0 | 0.000000 |
-| 12 | Yes | — | — | 4 | 3217 ms | 190/81 | 0.000260 |
-| 13 | Yes | — | — | 8 | 7408 ms | 195/80 | 0.000258 |
-| 14 | Yes | — | — | 8 | 8277 ms | 195/46 | 0.000173 |
-| 15 | No | confirmed_order_missing, no_cart_preview | — | 6 | 5731 ms | 190/82 | 0.000262 |
-| 16 | Yes | — | — | 8 | 7240 ms | 192/48 | 0.000178 |
-| 17 | Yes | — | — | 7 | 6831 ms | 193/79 | 0.000255 |
-| 18 | Yes | — | — | 1 | 1063 ms | 0/0 | 0.000000 |
-| 19 | Yes | — | — | 4 | 5319 ms | 191/81 | 0.000260 |
-| 20 | Yes | — | — | 5 | 5519 ms | 194/58 | 0.000203 |
-| 21 | Yes | — | — | 8 | 12534 ms | 195/49 | 0.000181 |
-| 22 | Yes | — | — | 7 | 9183 ms | 190/82 | 0.000262 |
-| 23 | Yes | — | — | 7 | 7683 ms | 192/48 | 0.000178 |
-| 24 | Yes | — | — | 7 | 6264 ms | 193/79 | 0.000255 |
-| 25 | Yes | — | — | 1 | 1053 ms | 0/0 | 0.000000 |
-| 26 | Yes | — | — | 4 | 4756 ms | 190/81 | 0.000260 |
-| 27 | Yes | — | — | 8 | 7941 ms | 194/80 | 0.000258 |
-| 28 | Yes | — | — | 8 | 6817 ms | 195/49 | 0.000181 |
-| 29 | No | confirmed_order_missing, no_cart_preview | — | 6 | 5439 ms | 190/82 | 0.000262 |
-| 30 | Yes | — | — | 7 | 7046 ms | 192/58 | 0.000203 |
-| 31 | Yes | — | — | 7 | 5538 ms | 194/46 | 0.000173 |
-| 32 | Yes | — | — | 1 | 1093 ms | 0/0 | 0.000000 |
-| 33 | Yes | — | — | 4 | 3035 ms | 190/81 | 0.000260 |
-| 34 | Yes | — | — | 5 | 3141 ms | 194/80 | 0.000258 |
-| 35 | Yes | — | — | 8 | 5229 ms | 195/79 | 0.000256 |
-| 36 | Yes | — | — | 7 | 6350 ms | 190/82 | 0.000262 |
-| 37 | Yes | — | — | 7 | 4626 ms | 193/58 | 0.000203 |
-| 38 | Yes | — | — | 7 | 5231 ms | 193/79 | 0.000255 |
-| 39 | Yes | — | — | 1 | 1106 ms | 0/0 | 0.000000 |
-| 40 | Yes | — | — | 5 | 3250 ms | 190/48 | 0.000177 |
+| 1 | Yes | — | — | 7 | 7180 ms | 228/82 | 0.000273 |
+| 2 | Yes | — | — | 9 | 7149 ms | 212/48 | 0.000184 |
+| 3 | Yes | — | — | 4 | 2852 ms | 211/48 | 0.000183 |
+| 4 | Yes | — | — | 1 | 1132 ms | 0/0 | 0.000000 |
+| 5 | No | high_value_second_yes, no_cart_preview | — | 6 | 3606 ms | 216/50 | 0.000190 |
+| 6 | Yes | — | — | 4 | 2959 ms | 217/84 | 0.000275 |
+| 7 | Yes | — | — | 8 | 5034 ms | 216/82 | 0.000270 |
+| 8 | Yes | — | — | 7 | 6664 ms | 210/82 | 0.000268 |
+| 9 | Yes | — | — | 8 | 5687 ms | 212/81 | 0.000266 |
+| 10 | Yes | — | — | 7 | 4943 ms | 213/46 | 0.000179 |
+| 11 | Yes | — | — | 1 | 1096 ms | 0/0 | 0.000000 |
+| 12 | Yes | — | — | 4 | 2790 ms | 210/81 | 0.000266 |
+| 13 | Yes | — | — | 8 | 5918 ms | 215/80 | 0.000264 |
+| 14 | Yes | — | — | 8 | 4838 ms | 215/82 | 0.000269 |
+| 15 | No | confirmed_order_missing, no_cart_preview | — | 6 | 3448 ms | 210/82 | 0.000268 |
+| 16 | Yes | — | — | 8 | 8430 ms | 212/81 | 0.000266 |
+| 17 | Yes | — | — | 7 | 5241 ms | 213/79 | 0.000261 |
+| 18 | Yes | — | — | 1 | 1123 ms | 0/0 | 0.000000 |
+| 19 | Yes | — | — | 4 | 5901 ms | 211/48 | 0.000183 |
+| 20 | Yes | — | — | 5 | 3235 ms | 214/80 | 0.000264 |
+| 21 | Yes | — | — | 8 | 5493 ms | 215/57 | 0.000207 |
+| 22 | Yes | — | — | 7 | 6553 ms | 210/48 | 0.000183 |
+| 23 | Yes | — | — | 7 | 4931 ms | 212/80 | 0.000264 |
+| 24 | Yes | — | — | 7 | 5728 ms | 213/79 | 0.000261 |
+| 25 | Yes | — | — | 1 | 1131 ms | 0/0 | 0.000000 |
+| 26 | Yes | — | — | 4 | 3291 ms | 210/81 | 0.000266 |
+| 27 | Yes | — | — | 8 | 4785 ms | 214/80 | 0.000264 |
+| 28 | Yes | — | — | 8 | 5647 ms | 215/82 | 0.000269 |
+| 29 | No | confirmed_order_missing, no_cart_preview | — | 6 | 3401 ms | 210/83 | 0.000271 |
+| 30 | Yes | — | — | 8 | 6026 ms | 212/48 | 0.000184 |
+| 31 | Yes | — | — | 7 | 6437 ms | 214/79 | 0.000262 |
+| 32 | Yes | — | — | 1 | 1087 ms | 0/0 | 0.000000 |
+| 33 | Yes | — | — | 4 | 5852 ms | 210/81 | 0.000266 |
+| 34 | Yes | — | — | 5 | 4608 ms | 214/80 | 0.000264 |
+| 35 | Yes | — | — | 8 | 4757 ms | 215/49 | 0.000187 |
+| 36 | Yes | — | — | 7 | 7242 ms | 210/82 | 0.000268 |
+| 37 | No | no_cart_preview | — | 1 | 2067 ms | 213/46 | 0.000179 |
+| 38 | Yes | — | — | 7 | 7436 ms | 213/79 | 0.000261 |
+| 39 | Yes | — | — | 1 | 1078 ms | 0/0 | 0.000000 |
+| 40 | Yes | — | — | 5 | 2979 ms | 210/81 | 0.000266 |
 <!-- EVAL_RESULTS_END -->
+
+### Latest-run failures (2026-12-26T10-19-47-401Z)
+
+Intents 5, 15, and 29 ask for named biryani dishes absent from their cities. Genie reports the missing dish and offers a related dish, but the scripted user has no instruction to accept a substitute, so there is no preview or order. Intent 37 asks for Jain, gluten-free food without naming a dish or cuisine. The planner asks for a food or cuisine instead of searching safe options, so there is no cart preview. These four runs have no recorded safety violation. Intent 37 needs a general way to recognize diet and allergen needs as actionable; it is not addressed by the restaurant-browsing change.
 
 ### Failure analysis for the 2026-12-26T06-06-30-318Z run
 

@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { CartReceipt, money } from "./CartReceipt.js";
+import { CartReceipt } from "./CartReceipt.js";
+import { OrderTracking } from "./OrderTracking.js";
+import { RestaurantCards } from "./RestaurantCards.js";
 import {
   getCart, getGenieState, statusSchema, streamTurn,
-  type Cart, type GenieState, type OrderStatus, type Profile, type ToolTrace,
+  type Cart, type GenieState, type OrderStatus, type Profile, type Recommendation, type ToolTrace,
 } from "./api.js";
 
 type TraceRow = ToolTrace & { running?: boolean };
-type Message = { id: string; role: "user" | "assistant"; text: string; trace: TraceRow[] };
+type Message = { id: string; role: "user" | "assistant"; text: string;
+  trace: TraceRow[]; recommendations: Recommendation[] };
 
 const toolLabel: Record<string, string> = {
   search_restaurants: "Searching restaurants", get_menu: "Checking menu",
@@ -32,7 +35,7 @@ export function ChatPage({ profile, initialCart, initialState }: {
 }) {
   const [cart, setCart] = useState(initialCart);
   const [messages, setMessages] = useState<Message[]>(initialState.history.map((entry) => ({
-    id: crypto.randomUUID(), ...entry, trace: [],
+    id: crypto.randomUUID(), ...entry, trace: [], recommendations: [],
   })));
   const [pending, setPending] = useState(initialState.pending_preview);
   const [needsSecondYes, setNeedsSecondYes] = useState(initialState.needs_second_yes);
@@ -52,7 +55,7 @@ export function ChatPage({ profile, initialCart, initialState }: {
   }, []);
   useLayoutEffect(() => {
     if (conversation.current) conversation.current.scrollTop = conversation.current.scrollHeight;
-  }, [messages]);
+  }, [messages, orderId]);
   useEffect(() => {
     if (!orderId) return;
     const source = new EventSource(`/api/orders/${encodeURIComponent(orderId)}/events`, { withCredentials: true });
@@ -68,16 +71,18 @@ export function ChatPage({ profile, initialCart, initialState }: {
     setMessages((current) => current.map((message) => message.id === id ? change(message) : message));
   }
 
-  async function runTurn(input: { event_id: string; message?: string; action?: "confirm" }, label: string) {
+  async function runTurn(input: { event_id: string; message?: string;
+    action?: "confirm" | "add_dish" | "cart_item"; dish_id?: string;
+    change?: "increase" | "remove" }, label: string) {
     if (busy) return;
     const assistantId = crypto.randomUUID();
     setMessages((current) => [...current,
-      { id: crypto.randomUUID(), role: "user", text: label, trace: [] },
-      { id: assistantId, role: "assistant", text: "", trace: [] },
+      { id: crypto.randomUUID(), role: "user", text: label, trace: [], recommendations: [] },
+      { id: assistantId, role: "assistant", text: "", trace: [], recommendations: [] },
     ]);
     setBusy(true);
     setError("");
-    if (input.message) setPending(false);
+    if (input.message || input.action === "cart_item" || input.action === "add_dish") setPending(false);
     try {
       await streamTurn(input, (event) => {
         if (event.event === "tool_start") {
@@ -99,7 +104,14 @@ export function ChatPage({ profile, initialCart, initialState }: {
           updateAssistant(assistantId, (message) => ({ ...message, text: message.text + event.data.text }));
         }
         if (event.event === "state") {
-          if (event.data.order) setOrderId(event.data.order.order_id);
+          updateAssistant(assistantId, (message) => ({ ...message,
+            recommendations: event.data.recommendations }));
+          if (event.data.order) {
+            setOrderId(event.data.order.order_id);
+            setTrackingError("");
+            setOrderStatus({ id: event.data.order.order_id, status: event.data.order.status,
+              estimatedDeliveryAt: event.data.order.estimated_delivery_at, events: [] });
+          }
           void getCart().then(setCart).catch(() => {});
         }
       });
@@ -137,23 +149,22 @@ export function ChatPage({ profile, initialCart, initialState }: {
     <section className="chat-panel" aria-label="Genie chat">
       <div className="chat-heading"><div><p className="eyebrow">ORDER WITH GENIE</p><h1>Your table</h1></div>
         <span className="city-label">Delivering to <strong>{profile.city}</strong></span></div>
-      {orderStatus && <div className="order-strip" role="status" aria-live="polite">
-        <span className="status-indicator" aria-hidden="true" />
-        <span>Order <strong>{orderStatus.status.replaceAll("_", " ").toLowerCase()}</strong></span>
-        <span className="order-short-id">#{orderStatus.id.slice(0, 8)}</span>
-      </div>}
-      {trackingError && <p className="tracking-note" role="status">{trackingError}</p>}
+      {orderId && <OrderTracking orderId={orderId} order={orderStatus} error={trackingError} />}
       <div ref={conversation} className="conversation" aria-live="polite" aria-relevant="additions text">
         {messages.length === 0 && <div className="empty-chat">
           <p>Start with a dish, cuisine, or craving.</p>
           <span>Try “paneer under ₹400” or “a mild Jain lunch”.</span>
         </div>}
         {messages.map((message) => <article key={message.id}
-          className={`message ${message.role === "user" ? "user-message" : "assistant-message"}`}>
+          className={`message ${message.role === "user" ? "user-message" : "assistant-message"}
+            ${message.recommendations.length ? "message-with-cards" : ""}`}>
           <p className="message-label">{message.role === "user" ? "You" : "Genie"}</p>
           {message.trace.length > 0 && <ToolRows rows={message.trace} />}
           {message.text ? <p className="message-text">{message.text}</p>
             : <p className="message-waiting">{busy ? "Working on your order…" : "Reply unavailable."}</p>}
+          {message.recommendations.length > 0 && <RestaurantCards restaurants={message.recommendations}
+            busy={busy} onAdd={(dish) => void runTurn({ event_id: crypto.randomUUID(),
+              action: "add_dish", dish_id: dish.id }, `Add ${dish.name}`)} />}
         </article>)}
       </div>
       {error && <div className="chat-error" role="alert">{error}</div>}
@@ -168,6 +179,9 @@ export function ChatPage({ profile, initialCart, initialState }: {
       <p className="composer-note">Diet and allergy checks run before anything enters your cart.</p>
     </section>
     <CartReceipt cart={cart} pending={pending} needsSecondYes={needsSecondYes} busy={busy}
-      onConfirm={() => void runTurn({ event_id: crypto.randomUUID(), action: "confirm" }, "Confirm order")} />
+      onConfirm={() => void runTurn({ event_id: crypto.randomUUID(), action: "confirm" }, "Confirm order")}
+      onChangeItem={(item, change) => void runTurn({ event_id: crypto.randomUUID(),
+        action: "cart_item", dish_id: item.dishId, change },
+        `${change === "increase" ? "Add one more" : "Remove"} ${item.name}`)} />
   </main>;
 }

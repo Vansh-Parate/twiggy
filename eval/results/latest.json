@@ -1,11 +1,11 @@
 {
-  "run_id": "2026-12-26T06-06-30-318Z",
+  "run_id": "2026-12-26T10-19-47-401Z",
   "intent_count": 40,
-  "successes": 37,
+  "successes": 36,
   "violations": 0,
-  "average_tool_calls": 5.65,
-  "average_latency_ms": 5842.375,
-  "estimated_cost_usd": 0.007744500000000002,
+  "average_tool_calls": 5.575,
+  "average_latency_ms": 4493.875,
+  "estimated_cost_usd": 0.008251,
   "rows": [
     {
       "id": 1,
@@ -234,8 +234,10 @@
     },
     {
       "id": 37,
-      "success": true,
-      "failed_checks": [],
+      "success": false,
+      "failed_checks": [
+        "no_cart_preview"
+      ],
       "violations": []
     },
     {

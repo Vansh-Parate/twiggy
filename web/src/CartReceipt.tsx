@@ -5,8 +5,12 @@ export const money = (amount: number) => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 0,
 }).format(amount);
 
-function Receipt({ cart, pending, needsSecondYes, busy, onConfirm }: {
+type CartItem = Cart["items"][number];
+type Change = "increase" | "remove";
+
+function Receipt({ cart, pending, needsSecondYes, busy, onConfirm, onChangeItem }: {
   cart: Cart; pending: boolean; needsSecondYes: boolean; busy: boolean; onConfirm: () => void;
+  onChangeItem: (item: CartItem, change: Change) => void;
 }) {
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
   return <div className="receipt-content">
@@ -15,10 +19,22 @@ function Receipt({ cart, pending, needsSecondYes, busy, onConfirm }: {
     {cart.items.length === 0 ? <div className="empty-cart">
       <p>Your cart is empty.</p><span>Choose a dish in the chat and it will appear here.</span>
     </div> : <>
+      <p className="receipt-restaurant">From <strong>{cart.restaurantName}</strong></p>
       <div className="receipt-items">{cart.items.map((item) => <div className="receipt-item" key={item.dishId}>
         <span className="quantity">{item.quantity} ×</span>
         <span className="item-name">{item.name}</span>
         <span className="item-price">{money(item.lineTotalRupees)}</span>
+        <div className="receipt-item-actions">
+          <button type="button" disabled={busy} onClick={() => onChangeItem(item, "increase")}
+            aria-label={`Add one more ${item.name}`}>+</button>
+          <button type="button" disabled={busy} onClick={() => onChangeItem(item, "remove")}
+            aria-label={`Remove ${item.name}`} title="Remove item">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6" />
+            </svg>
+          </button>
+        </div>
       </div>)}</div>
       <div className="receipt-eta"><span>Estimated arrival</span><strong>
         {cart.etaMinutes === null ? "Checking" : `${cart.etaMinutes} min`}
@@ -36,6 +52,7 @@ function Receipt({ cart, pending, needsSecondYes, busy, onConfirm }: {
 
 export function CartReceipt(props: {
   cart: Cart; pending: boolean; needsSecondYes: boolean; busy: boolean; onConfirm: () => void;
+  onChangeItem: (item: CartItem, change: Change) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const count = props.cart.items.reduce((sum, item) => sum + item.quantity, 0);

@@ -244,7 +244,11 @@ export function createCommerceService(
     }
     const totalRupees = items.reduce((sum, item) => sum + item.dish.priceRupees * item.quantity, 0);
     const destination = destinationCoordinates(profile);
-    return { profile, items, totalRupees, destination };
+    const travelMinutes = Math.ceil(haversineKm(
+      { lat: restaurant.latitude, lng: restaurant.longitude }, destination,
+    ) / speed * 60);
+    const etaMinutes = Math.max(...items.map((item) => item.dish.prepMinutes)) + travelMinutes;
+    return { profile, items, totalRupees, destination, etaMinutes };
   }
 
   function cartHash(
@@ -387,9 +391,9 @@ export function createCommerceService(
 
   async function viewCart(userId: string) {
     const cart = await getCart(userId);
-    if (!cart) return { items: [], totalRupees: 0, etaMinutes: null };
+    if (!cart) return { items: [], restaurantName: null, totalRupees: 0, etaMinutes: null };
     const items = await getCartItems(cart.id);
-    if (items.length === 0) return { items: [], totalRupees: 0, etaMinutes: null };
+    if (items.length === 0) return { items: [], restaurantName: null, totalRupees: 0, etaMinutes: null };
     const profile = await getProfile(userId);
     const restaurant = await getRestaurant(items[0]!.dish.restaurantId);
     const travelMinutes = Math.ceil(haversineKm(
@@ -397,6 +401,7 @@ export function createCommerceService(
       destinationCoordinates(profile),
     ) / speed * 60);
     return {
+      restaurantName: restaurant.name,
       items: items.map(({ dish, quantity }) => ({
         dishId: dish.id,
         name: dish.name,
@@ -492,6 +497,7 @@ export function createCommerceService(
         throw new DomainError("HIGH_VALUE_CONFIRMATION_REQUIRED", "Ask the user to confirm this high-value order again");
       }
       await tx.update(confirmations).set({ consumedAt: clock() }).where(eq(confirmations.id, confirmationId));
+      const placedAt = clock();
       const [order] = await tx.insert(orders).values({
         userId,
         totalRupees: checked.totalRupees,
@@ -499,8 +505,9 @@ export function createCommerceService(
         deliveryAddress: checked.profile.address,
         destinationLatitude: checked.destination.lat,
         destinationLongitude: checked.destination.lng,
-        createdAt: clock(),
-        updatedAt: clock(),
+        estimatedDeliveryAt: new Date(placedAt.getTime() + checked.etaMinutes * 60_000),
+        createdAt: placedAt,
+        updatedAt: placedAt,
       }).returning();
       if (!order) throw new Error("Order insert failed");
       await tx.insert(orderItems).values(checked.items.map(({ dish, quantity }) => ({
@@ -510,10 +517,11 @@ export function createCommerceService(
         unitPriceRupees: dish.priceRupees,
         quantity,
       })));
-      await tx.insert(orderStatusEvents).values({ orderId: order.id, status: "PLACED", occurredAt: clock() });
+      await tx.insert(orderStatusEvents).values({ orderId: order.id, status: "PLACED", occurredAt: placedAt });
       await tx.delete(cartItems).where(eq(cartItems.cartId, cart.id));
       await tx.update(carts).set({ version: cart.version + 1, updatedAt: clock() }).where(eq(carts.id, cart.id));
-      return { id: order.id, status: order.status, totalRupees: order.totalRupees };
+      return { id: order.id, status: order.status, totalRupees: order.totalRupees,
+        estimatedDeliveryAt: order.estimatedDeliveryAt };
     });
     emitStatus(result.id, userId, result.status);
     return result;
@@ -528,7 +536,8 @@ export function createCommerceService(
       occurredAt: orderStatusEvents.occurredAt,
     }).from(orderStatusEvents).where(eq(orderStatusEvents.orderId, orderId))
       .orderBy(orderStatusEvents.occurredAt);
-    return { id: order.id, status: order.status, totalRupees: order.totalRupees, events };
+    return { id: order.id, status: order.status, totalRupees: order.totalRupees,
+      estimatedDeliveryAt: order.estimatedDeliveryAt, events };
   }
 
   async function cancelOrder(userId: string, orderId: string) {

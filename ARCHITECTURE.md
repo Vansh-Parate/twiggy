@@ -134,3 +134,42 @@
 - **What:** For an unavailable named food, offer a safe dish only when a meaningful food word finds it; try the last food word first. For a missing restaurant, offer a real available restaurant. If no related food is found, state the requested item is unavailable.
 - **Why:** An arbitrary safe item can still be a poor answer to a specific request, such as offering a savoury snack for dessert.
 - **Rejected:** Choosing the first unrelated safe dish solely to produce a cart preview.
+
+## Order tracking follow-up: Visible progress and ETA
+
+- **What:** Save the server-calculated delivery estimate on each new order and include it in the authenticated REST, MCP, Genie, and SSE order responses. Show a prominent order card above the chat with five status stages, a progress bar, and a minute countdown. The mobile card keeps the current status visible and expands to show all stages. Restore the card from the saved last order id after reload.
+- **Why:** The previous thin status row was easy to miss, and the cart ETA disappeared when placement cleared the cart. A persisted timestamp lets the countdown resume without model input or browser-side distance calculations. SSE status events remain the authority for delivered and cancelled states.
+- **Rejected:** Keeping ETA only in React memory, inventing a time from the displayed stage, or letting an estimated countdown override a delivered or cancelled event. Existing orders without the new timestamp show ETA unavailable.
+
+## Restaurant browsing follow-up: Safe cards and illustrative photos
+
+- **What:** Treat clear requests to browse restaurants as a distinct Genie action. Genie calls the existing authenticated `search_restaurants` MCP tool, returns a short structured list of safe options, and leaves the cart untouched. A card Add button sends a dish id as a user action through Genie; Genie calls `add_to_cart` and `preview_order` over MCP, then waits for a separate confirmation to place the order.
+- **Why:** The earlier planner could treat “what restaurants are available?” as a clarifying question and echo it without searching. A code-level browsing route makes the action reliable. Structured results make restaurant cards possible without interpreting model prose or duplicating domain safety rules in React.
+- **Rejected:** Letting the model invent restaurant cards, accepting prices or safety claims from the browser, calling the commerce database directly from Genie, or treating Add as order consent.
+- **What:** Generate one original food photo for each cuisine present in the unchanged dataset and keep the images in `web/public/food/`. Label them illustrative on cards. Use the existing Twiggy palette and a horizontal card layout on mobile.
+- **Why:** The dataset has no image URLs. Cuisine imagery gives the chat visual variety while the restaurant and dish facts still come from MCP.
+- **Rejected:** Reusing the reference app's imagery, copying arbitrary web photos without rights or provenance, and presenting a generic category photo as the exact dish being sold.
+- **What:** Serve the generated illustrations as quality-82 JPEGs, with lazy loading on the cards. Keep the generated source PNGs outside the web build.
+- **Why:** The eight web images total about 2 MB as JPEGs versus about 20 MB as PNGs, while remaining clear at card size.
+- **Rejected:** Shipping the full-size PNGs to every browser or relying on third-party image hosts.
+
+## Dish choices and order layout follow-up
+
+- **What:** Treat requests to see or search dish options as browsing. Return several safe matching restaurants through the existing MCP search and the same cards; keep explicit ordering requests on the direct add-and-preview path.
+- **Why:** Browsing should let the user choose a restaurant, while an explicit order request can still move straight to a preview. The domain service remains responsible for diet, allergy, availability, and price checks.
+- **Rejected:** Picking the first match for an exploratory search or creating a separate catalog query in the web app.
+- **What:** Include the restaurant name from `viewCart` in REST and MCP cart output, show it in the receipt, and include it in Genie’s preview message.
+- **Why:** The one-restaurant cart rule makes this a single value, and reading it from the catalog keeps both displays correct after refresh or a direct Genie add.
+- **Rejected:** Trusting a restaurant name sent by the browser or keeping it only in temporary chat state.
+- **What:** Place the desktop order card below the cart with a vertical stage list. Keep the existing mobile tracking card. Hide the card rail’s scrollbar while preserving horizontal scroll and keyboard focus.
+- **Why:** The order stages fit the desktop sidebar, and the next clipped restaurant card still signals more choices.
+- **Rejected:** Changing the mobile tracking layout or removing horizontal scrolling from the restaurant cards.
+- **What:** Move the order card back above the chat on all screen sizes. Show its current status, ETA, and slim progress bar while collapsed; a native details control reveals the order reference and complete stage list.
+- **Why:** The desktop sidebar placement was harder to notice and took space below an empty cart. A compact chat header keeps the latest status visible without taking much conversation height.
+- **Rejected:** Keeping the sidebar placement, showing all five stages at all times, or using a custom dropdown state for a simple disclosure.
+- **What:** Tighten the collapsed order card further by removing its eyebrow and reducing padding and progress spacing. Add a plus button and an icon-only dustbin button to each receipt item on desktop and mobile, with text labels for assistive technology.
+- **Why:** Current status and ETA remain visible with less height, while cart editing is available where users review the order.
+- **Rejected:** A visible “Remove” label, a confirmation dialog for a reversible cart edit, or an icon without an accessible name.
+- **What:** Send receipt edits as typed Genie actions through the existing `add_to_cart` MCP tool: quantity one increments, zero removes. Invalidate the prior Genie approval and request a new preview for a nonempty cart.
+- **Why:** Genie and the receipt then share the same cart and confirmation state, and the domain still checks availability, diet, allergens, and totals.
+- **Rejected:** Editing only browser state, adding another MCP tool, or changing the cart through REST while leaving Genie’s preview state stale.

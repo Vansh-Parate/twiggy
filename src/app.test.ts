@@ -328,6 +328,7 @@ describe("live order status", () => {
         }
       }
       await until('"status":"PLACED"');
+      expect(received).toContain('"estimatedDeliveryAt":"');
       expect((await a.post(`/api/orders/${orderId}/cancel`)).status).toBe(200);
       await until('"status":"CANCELLED"');
     } finally {

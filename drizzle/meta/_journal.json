@@ -57,6 +57,13 @@
       "when": 1798264333590,
       "tag": "0007_complete_the_professor",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798276495249,
+      "tag": "0008_rapid_purifiers",
+      "breakpoints": true
     }
   ]
 }

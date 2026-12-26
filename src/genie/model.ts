@@ -6,7 +6,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 
 export const planSchema = z.object({
-  action: z.enum(["find_food", "set_quantity", "swap", "show_cart", "ask"]),
+  action: z.enum(["find_food", "browse_restaurants", "set_quantity", "swap", "show_cart", "ask"]),
   food: z.string().nullable(),
   cuisine: z.string().nullable(),
   restaurant: z.string().nullable(),
@@ -68,6 +68,7 @@ export function plannerForModel(model: LanguageModel): Planner {
       instructions: [
         "Classify the user's food request into one action. Return all fields; use null when absent.",
         "find_food when a food, cuisine, or clear meal need is named. ask for vague requests.",
+        "browse_restaurants when the user asks to see available restaurants or dish options; set food for dish options and do not choose a dish for them.",
         "set_quantity for requests like make it two. swap for replacing a cart item.",
         "For a swap, target names the old cart dish; food names only an explicit replacement dish. For 'something less spicy', food is null.",
         "The server extracts spending ceilings from user text. The profile budget is a preference.",
