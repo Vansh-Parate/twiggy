@@ -245,3 +245,12 @@
 - **What:** Default to dark when no browser theme preference exists, while honoring a previously saved light choice.
 - **Why:** The dark theme is the requested starting appearance, and a user's manual change should survive reloads.
 - **Rejected:** Overwriting saved light preferences whenever the app starts.
+
+## Submission documentation and repository cleanup
+
+- **What:** Put the quick start, architecture flow, feature overview, MCP walkthrough, and evaluation summary near the top of the GitHub README. Use native Markdown links, a Mermaid diagram, and expandable `<details>` sections for longer guidance and the 40-intent table. Keep the measured values and raw trace links, and update the eval report writer to preserve the disclosure layout on later runs.
+- **Why:** A reviewer can find the run commands and safety design quickly while still opening the full evidence and integration steps. GitHub renders these elements without a separate site or client script.
+- **Rejected:** A custom HTML/CSS/JavaScript README UI that GitHub would not reliably render, and replacing the measured evaluation table with static claims or badges.
+- **What:** Remove five superseded December 26 raw traces, retain the latest run and three before/after evidence traces, and ignore editor/OS clutter, logs, and TypeScript build metadata. Keep the provided dataset, migrations, tests, and illustrative web assets.
+- **Why:** The submitted repository stays smaller while every README result and root-cause link still has its underlying trace. `.gitignore` prevents new temporary files; tracked historical traces required explicit removal.
+- **Rejected:** Ignoring all evaluation traces, which would leave future README links pointing at uncommitted files, and deleting any supplied dataset or migration files.

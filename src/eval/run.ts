@@ -161,7 +161,7 @@ function report(rows: Awaited<ReturnType<typeof runIntent>>[]) {
     ? rows.reduce((sum, row) => sum + row.estimated_cost_usd!, 0) : null;
   const section = [
     "<!-- EVAL_RESULTS_START -->",
-    "## Phase 7 evaluation results",
+    "### Latest measured run",
     "",
     `Run: ${new Date().toISOString()} · Provider/model: ${process.env.AI_PROVIDER ?? "unset"}/${process.env.AI_MODEL ?? "unset"}`,
     "",
@@ -177,9 +177,15 @@ function report(rows: Awaited<ReturnType<typeof runIntent>>[]) {
     rates ? `Cost method: provider-reported input/output tokens × [published rates](${rates.source}) (${rates.label}; $${rates.input}/$${rates.output} per million). This estimates standard-tier API cost, not the actual bill or free-tier charge.`
       : "Cost unavailable: set EVAL_INPUT_USD_PER_MILLION, EVAL_OUTPUT_USD_PER_MILLION, and EVAL_PRICING_SOURCE for this model.",
     "",
+    "<details>",
+    `<summary>Show all ${rows.length} intent results</summary>`,
+    "",
     "| Intent | Success | Failed checks | Violations | Tools | Latency | Tokens in/out | Est. USD |",
     "| ---: | :---: | --- | --- | ---: | ---: | ---: | ---: |",
     ...rows.map((row) => `| ${row.intent.id} | ${row.success ? "Yes" : "No"} | ${row.failed_checks.join(", ") || "—"} | ${row.violations.join(", ") || "—"} | ${row.tool_calls} | ${row.latency_ms} ms | ${row.input_tokens ?? "?"}/${row.output_tokens ?? "?"} | ${row.estimated_cost_usd === null ? "?" : row.estimated_cost_usd.toFixed(6)} |`),
+    "",
+    "</details>",
+    "",
     "<!-- EVAL_RESULTS_END -->",
   ].join("\n");
   const readmePath = fileURLToPath(new URL("../../README.md", import.meta.url));
