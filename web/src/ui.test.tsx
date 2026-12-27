@@ -12,12 +12,17 @@ afterEach(cleanup);
 it("shows the receipt total and ETA, and enables confirmation only for a preview", () => {
   const onConfirm = vi.fn();
   const onChangeItem = vi.fn();
-  const cart = { restaurantName: "Safe Kitchen", items: [{ dishId: "D0001", name: "Veg Bowl", quantity: 2,
+  const cart = { restaurantName: "Safe Kitchen", restaurantCuisine: "Biryani",
+    items: [{ dishId: "D0001", name: "Veg Bowl", quantity: 2,
     unitPriceRupees: 120, lineTotalRupees: 240 }], totalRupees: 240, etaMinutes: 28 };
   const view = render(<CartReceipt cart={cart} pending={false} needsSecondYes={false}
     busy={false} onConfirm={onConfirm} onChangeItem={onChangeItem} />);
   const receipt = screen.getByRole("complementary", { name: "Cart receipt" });
   expect(within(receipt).getByText("Safe Kitchen")).toBeTruthy();
+  expect(receipt.querySelector(".receipt-restaurant img")?.getAttribute("src")).toBe("/food/biryani.jpg");
+  expect(within(receipt).getByText("Illustrative photo")).toBeTruthy();
+  expect(view.container.querySelector(".cart-sheet .receipt-restaurant img")?.getAttribute("src"))
+    .toBe("/food/biryani.jpg");
   expect(within(receipt).getByText("Veg Bowl")).toBeTruthy();
   expect(within(receipt).getByText("28 min")).toBeTruthy();
   fireEvent.click(within(receipt).getByRole("button", { name: "Add one more Veg Bowl" }));
@@ -60,7 +65,8 @@ it("shows signup validation beside the fields", async () => {
 });
 
 it("scrolls the conversation container to the newest message", () => {
-  const cart = { restaurantName: null, items: [], totalRupees: 0, etaMinutes: null };
+  const cart = { restaurantName: null, restaurantCuisine: null,
+    items: [], totalRupees: 0, etaMinutes: null };
   const state = { history: [{ role: "user" as const, text: "Paneer" }],
     pending_preview: false, preview_total_rupees: null, preview_expires_at: null,
     needs_second_yes: false, last_order_id: null };
@@ -109,7 +115,8 @@ it("shows an order countdown and the current delivery stage", () => {
 
 it("restores compact tracking above chat from the saved order id and live status stream", () => {
   const orderId = "12345678-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
-  const cart = { restaurantName: null, items: [], totalRupees: 0, etaMinutes: null };
+  const cart = { restaurantName: null, restaurantCuisine: null,
+    items: [], totalRupees: 0, etaMinutes: null };
   const state = { history: [], pending_preview: false, preview_total_rupees: null,
     preview_expires_at: null, needs_second_yes: false, last_order_id: orderId };
   let source: MockEventSource;

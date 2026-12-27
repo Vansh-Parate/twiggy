@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import type { Cart } from "./api.js";
+import { foodPhoto } from "./foodPhotos.js";
 
 export const money = (amount: number) => new Intl.NumberFormat("en-IN", {
   style: "currency", currency: "INR", maximumFractionDigits: 0,
@@ -13,13 +14,18 @@ function Receipt({ cart, pending, needsSecondYes, busy, onConfirm, onChangeItem 
   onChangeItem: (item: CartItem, change: Change) => void;
 }) {
   const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  const photo = foodPhoto(cart.restaurantCuisine);
   return <div className="receipt-content">
     <div className="receipt-heading"><div><p className="eyebrow">YOUR ORDER</p><h2>Cart</h2></div>
       <span className="item-count">{count} {count === 1 ? "item" : "items"}</span></div>
     {cart.items.length === 0 ? <div className="empty-cart">
       <p>Your cart is empty.</p><span>Choose a dish in the chat and it will appear here.</span>
     </div> : <>
-      <p className="receipt-restaurant">From <strong>{cart.restaurantName}</strong></p>
+      <div className="receipt-restaurant">
+        {photo && <img src={photo} alt="" loading="lazy" width="36" height="36" />}
+        <div><p>From <strong>{cart.restaurantName}</strong></p>
+          {photo && <small>Illustrative photo</small>}</div>
+      </div>
       <div className="receipt-items">{cart.items.map((item) => <div className="receipt-item" key={item.dishId}>
         <span className="quantity">{item.quantity} ×</span>
         <span className="item-name">{item.name}</span>

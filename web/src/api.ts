@@ -16,6 +16,7 @@ export const profileSchema = z.object({
 });
 export const cartSchema = z.object({
   restaurantName: z.string().nullable(),
+  restaurantCuisine: z.string().nullable(),
   items: z.array(z.object({
     dishId: z.string(), name: z.string(), quantity: z.number().int(),
     unitPriceRupees: z.number().int(), lineTotalRupees: z.number().int(),

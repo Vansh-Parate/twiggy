@@ -1,16 +1,6 @@
 import { money } from "./CartReceipt.js";
 import type { Recommendation } from "./api.js";
-
-const photos: Record<string, string> = {
-  "South Indian": "/food/south-indian.jpg",
-  Chinese: "/food/chinese.jpg",
-  Biryani: "/food/biryani.jpg",
-  "Street Food": "/food/street-food.jpg",
-  Healthy: "/food/healthy.jpg",
-  Desserts: "/food/desserts.jpg",
-  "North Indian": "/food/north-indian.jpg",
-  Seafood: "/food/seafood.jpg",
-};
+import { foodPhoto } from "./foodPhotos.js";
 
 export function RestaurantCards({ restaurants, busy, onAdd }: {
   restaurants: Recommendation[]; busy: boolean;
@@ -19,7 +9,7 @@ export function RestaurantCards({ restaurants, busy, onAdd }: {
   return <div className="restaurant-cards" role="list" aria-label="Available restaurants" tabIndex={0}>
     {restaurants.map((restaurant) => <article className="restaurant-card" role="listitem" key={restaurant.id}>
       <div className="restaurant-photo">
-        <img src={photos[restaurant.cuisine] ?? photos.Healthy}
+        <img src={foodPhoto(restaurant.cuisine) ?? "/food/healthy.jpg"}
           alt={`Illustrative ${restaurant.cuisine} food`} loading="lazy" width="360" height="240" />
         <span>Illustrative photo</span>
       </div>

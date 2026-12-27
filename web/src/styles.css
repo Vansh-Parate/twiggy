@@ -125,7 +125,10 @@ button:disabled { cursor: not-allowed; opacity: .54; }
 .tracking-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
 
 .desktop-receipt { align-self: start; border: 1px solid var(--line); border-radius: 24px; background: #fffefa; box-shadow: 0 8px 28px rgba(34, 33, 24, .035); }
-.receipt-restaurant { margin: -9px 0 15px; color: var(--muted); font-size: 12px; }
+.receipt-restaurant { display: flex; align-items: center; gap: 9px; margin: -9px 0 15px; color: var(--muted); font-size: 12px; }
+.receipt-restaurant img { flex: none; width: 36px; height: 36px; object-fit: cover; border-radius: 9px; }
+.receipt-restaurant p { margin: 0; }
+.receipt-restaurant small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
 .receipt-restaurant strong { color: var(--ink); font-weight: 700; }
 .receipt-content { padding: 25px 24px 22px; }
 .receipt-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 23px; }

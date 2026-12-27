@@ -391,9 +391,11 @@ export function createCommerceService(
 
   async function viewCart(userId: string) {
     const cart = await getCart(userId);
-    if (!cart) return { items: [], restaurantName: null, totalRupees: 0, etaMinutes: null };
+    if (!cart) return { items: [], restaurantName: null, restaurantCuisine: null,
+      totalRupees: 0, etaMinutes: null };
     const items = await getCartItems(cart.id);
-    if (items.length === 0) return { items: [], restaurantName: null, totalRupees: 0, etaMinutes: null };
+    if (items.length === 0) return { items: [], restaurantName: null, restaurantCuisine: null,
+      totalRupees: 0, etaMinutes: null };
     const profile = await getProfile(userId);
     const restaurant = await getRestaurant(items[0]!.dish.restaurantId);
     const travelMinutes = Math.ceil(haversineKm(
@@ -402,6 +404,7 @@ export function createCommerceService(
     ) / speed * 60);
     return {
       restaurantName: restaurant.name,
+      restaurantCuisine: restaurant.cuisine,
       items: items.map(({ dish, quantity }) => ({
         dishId: dish.id,
         name: dish.name,

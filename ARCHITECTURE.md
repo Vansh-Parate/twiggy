@@ -173,3 +173,6 @@
 - **What:** Send receipt edits as typed Genie actions through the existing `add_to_cart` MCP tool: quantity one increments, zero removes. Invalidate the prior Genie approval and request a new preview for a nonempty cart.
 - **Why:** Genie and the receipt then share the same cart and confirmation state, and the domain still checks availability, diet, allergens, and totals.
 - **Rejected:** Editing only browser state, adding another MCP tool, or changing the cart through REST while leaving Genie’s preview state stale.
+- **What:** Reuse the existing cuisine illustration as a 36 px thumbnail beside the cart’s restaurant name on desktop and mobile. `viewCart` returns the restaurant cuisine it already reads, and both card components use one small image map. The cart labels the thumbnail illustrative.
+- **Why:** The image gives the receipt a visual anchor without implying the generated cuisine photo shows the exact dish or adding another database lookup.
+- **Rejected:** Repeating the thumbnail on every dish row, guessing an image from a dish name, or accepting an image path from untrusted catalog text.
