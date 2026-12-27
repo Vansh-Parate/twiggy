@@ -287,3 +287,21 @@
 - **What:** Apply a compact signup card layout on desktop too, with city and diet sharing a row and shorter card, field, and section spacing. Keep the desktop introduction visible.
 - **Why:** The signup form previously stacked every field with generous spacing, which could push the submit button below the fold at ordinary laptop heights.
 - **Rejected:** Removing required fields or hiding the desktop introduction to solve a form spacing problem.
+
+## Supplied Twiggy logo
+
+- **What:** Use the supplied `data/logo.png` in the web wordmarks, browser icon, touch icon, and link-preview metadata. Serve one copy from `web/public/logo.png` and crop its outer whitespace with CSS at wordmark size.
+- **Why:** The same user-provided identity appears in the app and browser surfaces without redrawing its artwork. Keeping the source file in `data` preserves the supplied asset.
+- **Rejected:** Continuing to use the CSS letter badge and an unrelated generated mark in the launch video.
+
+## Twiggy launch film
+
+- **What:** Build the launch film in a separate `twiggy-hook` copy of the video skill template. Use the supplied logo, site palette and font, and screenshots captured in a fresh visible Edge session after the user signs in. Keep session state in memory and leave generated brand assets ignored.
+- **Why:** The separate workspace avoids adding Remotion dependencies to the commerce app, and the visible browser captures the real authenticated UI without exporting or persisting login cookies.
+- **Rejected:** Capturing the login screen with an unauthenticated headless browser, saving browser session state, or committing screenshots and generated brand assets to the public repository.
+
+## README launch video
+
+- **What:** Embed the rendered MP4 in the root README with an HTML video player, a download link, and a raw GitHub URL. Allow only `twiggy-hook/out/hook.mp4` through the film workspace's ignore rules.
+- **Why:** The README can play the video inline on GitHub while the MP4 remains versionable; other generated output and brand captures stay ignored.
+- **Rejected:** Depending on a third-party video host or exposing the rest of the generated film workspace and authenticated captures.

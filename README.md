@@ -2,6 +2,12 @@
 
 **A food-ordering assistant with one commerce domain behind the web app, REST API, and MCP tools.** Search the supplied catalog, build a diet-safe cart, preview the server-calculated total, and confirm an order. A React chat app and an MCP client both use the same ordering rules.
 
+## Launch video
+
+<video src="https://raw.githubusercontent.com/Vansh-Parate/twiggy/main/twiggy-hook/out/hook.mp4" controls preload="metadata" width="800"></video>
+
+[Download the MP4](twiggy-hook/out/hook.mp4).
+
 [Get started](#get-started) · [How it works](#how-it-works) · [MCP walkthrough](#mcp-walkthrough) · [Evaluation](#evaluation-results) · [Project map](#project-map)
 
 > [!NOTE]

@@ -106,7 +106,7 @@ export function App() {
   return <div className={`app-frame ${view === "chat" ? "chat-frame" : ""}`}>
     <header className="site-header">
       <button type="button" className="wordmark wordmark-button" onClick={() => setView("chat")}
-        aria-label="Twiggy chat"><span className="brand-mark">t</span> twiggy</button>
+        aria-label="Twiggy chat"><span className="brand-mark"><img src="/logo.png" alt="" /></span> twiggy</button>
       <div className="header-actions">
         <span className="header-location">Delivering to <strong>{account.profile.city}</strong></span>
         <button type="button" className={`header-link ${view === "group" || view === "group-intro" ? "selected" : ""}`}

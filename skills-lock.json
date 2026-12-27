@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "viral-hook-launch": {
+      "commit": "ddb8051e5cc962a0d0f6da6c5d3304111debbfeb",
+      "computedHash": "11ea084552cf5067c7be0207b79dddf4b139a9b259aa7fa51ec3ae908061af75",
+      "skillPath": "skills/viral-hook-launch/SKILL.md",
+      "source": "atharvamhaske/viral-hook-launch",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

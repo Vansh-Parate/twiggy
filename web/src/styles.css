@@ -53,7 +53,8 @@ button:disabled { cursor: not-allowed; opacity: .54; }
 .site-header { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 0 32px; border-bottom: 1px solid var(--line); }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; font-size: 23px; font-weight: 700; letter-spacing: -.065em; color: var(--ink); white-space: nowrap; }
 .wordmark-button { border: 0; background: none; padding: 4px; }
-.brand-mark { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 11px; background: var(--accent); color: #fff; font-size: 23px; line-height: 1; letter-spacing: -.09em; padding-right: 3px; padding-bottom: 3px; }
+.brand-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; overflow: hidden; border-radius: 10px; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.55); }
 .header-actions { display: flex; align-items: center; gap: 25px; }
 .header-location { color: var(--muted); font-size: 13px; }
 .header-location strong { color: var(--ink); margin-left: 4px; }
@@ -406,7 +407,6 @@ form input[aria-invalid="true"], form select[aria-invalid="true"] { border-color
 
 @media (max-width: 380px) {
   .wordmark-button { font-size: 0; }
-  .wordmark-button .brand-mark { font-size: 23px; }
   .header-actions { gap: 8px; }
 }
 
@@ -448,7 +448,6 @@ html[data-theme="dark"] .form-error,
 html[data-theme="dark"] .group-error,
 html[data-theme="dark"] .account-error { border-color: #734d3f; background: #392620; color: #ffd7c4; }
 html[data-theme="dark"] .primary-button,
-html[data-theme="dark"] .brand-mark { color: #21140d; }
 html[data-theme="dark"] .composer,
 html[data-theme="dark"] .voice-button,
 html[data-theme="dark"] form input,
