@@ -1,6 +1,7 @@
 import { money } from "./CartReceipt.js";
 import type { Recommendation } from "./api.js";
 import { foodPhoto } from "./foodPhotos.js";
+import { Plus } from "lucide-react";
 
 export function RestaurantCards({ restaurants, busy, onAdd }: {
   restaurants: Recommendation[]; busy: boolean;
@@ -20,7 +21,7 @@ export function RestaurantCards({ restaurants, busy, onAdd }: {
           <span><strong>{dish.name}</strong><small>{money(dish.price_rupees)}</small></span>
           <button type="button" className="dish-add" disabled={busy}
             onClick={() => onAdd(dish)} aria-label={`Add ${dish.name} from ${restaurant.name}`}>
-            Add
+            <Plus size={14} aria-hidden="true" /> Add
           </button>
         </li>)}</ul>
       </div>

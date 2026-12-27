@@ -90,6 +90,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
     dish_name: z.string().min(1).optional().describe("Dish name or substring"),
     restaurant_name: z.string().min(1).optional().describe("Restaurant name or substring"),
     show_unsafe: z.boolean().optional().describe("Include unsafe matches with reasons; they still cannot be added"),
+    previously_ordered: z.boolean().optional().describe("Only dishes this authenticated user previously ordered, ranked by quantity"),
     veg_type: z.enum(["veg", "egg", "nonveg"]).optional(),
     max_price_rupees: z.number().int().positive().optional(),
     min_rating: z.number().min(0).max(5).optional().describe("Minimum dish rating"),
@@ -120,7 +121,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
   server.registerTool(
     "search_restaurants",
     {
-      description: "Find dishes matching filters and ETA. By default only safe, open matches are returned. show_unsafe includes blocked dishes with reasons. No descriptions.",
+      description: "Find dishes matching filters and ETA. By default only safe, open matches are returned. previously_ordered finds this user's safe past choices. show_unsafe includes blocked dishes with reasons. No descriptions.",
       inputSchema: searchInput,
       outputSchema: searchOutput,
       annotations: { readOnlyHint: true },
@@ -131,6 +132,7 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
         dishName: input.dish_name,
         restaurantName: input.restaurant_name,
         showUnsafe: input.show_unsafe,
+        previouslyOrdered: input.previously_ordered,
         vegType: input.veg_type,
         maxPriceRupees: input.max_price_rupees,
         minRating: input.min_rating,

@@ -1,4 +1,4 @@
-import { generateText, Output, type LanguageModel } from "ai";
+import { generateText, Output, streamText, type LanguageModel } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
@@ -20,6 +20,7 @@ export const planSchema = z.object({
 
 export type GeniePlan = z.infer<typeof planSchema>;
 export type ModelUsage = { inputTokens: number | null; outputTokens: number | null };
+export type Narrator = (onText: (chunk: string) => void) => Promise<{ text: string; usage: ModelUsage }>;
 export type Planner = (input: {
   message: string;
   profile: { city: string; diet: string; allergens: string[]; defaultBudgetRupees: number };
@@ -67,6 +68,7 @@ export function plannerForModel(model: LanguageModel): Planner {
       timeout: 15_000,
       instructions: [
         "Classify the user's food request into one action. Return all fields; use null when absent.",
+        "Understand English, Hindi written in Latin letters (Hinglish), and Devanagari food terms. Keep dish and restaurant search terms faithful to the request; do not invent matches.",
         "find_food when a food, cuisine, or clear meal need is named. ask for vague requests.",
         "browse_restaurants when the user asks to see available restaurants or dish options; set food for dish options and do not choose a dish for them.",
         "set_quantity for requests like make it two. swap for replacing a cart item.",
@@ -85,3 +87,34 @@ export function plannerForModel(model: LanguageModel): Planner {
 
 export const planWithModel: Planner = (input, reportUsage) =>
   plannerForModel(configuredModel())(input, reportUsage);
+
+export function narratorForModel(model: LanguageModel): Narrator {
+  return async (onText) => {
+    const result = streamText({
+      model,
+      maxOutputTokens: 60,
+      timeout: 10_000,
+      instructions: "Write one brief, friendly sentence inviting someone to choose from food option cards. Make no claims about restaurants, dishes, prices, delivery, safety, or orders. Ask no question.",
+      prompt: "The app has already found and checked food options. Introduce the cards without adding facts.",
+    });
+    let text = "";
+    for await (const chunk of result.textStream) {
+      const next = text + chunk;
+      if (next.length > 140 || /[\d₹?\n]|\b(?:order|allergen|safe|price|total|minute)\b/i.test(next)) {
+        throw new Error("Narration did not meet display rules");
+      }
+      text = next;
+      onText(chunk);
+    }
+    if (!text.trim()) throw new Error("Narration was empty");
+    const finishReason = await result.finishReason;
+    if (finishReason === "error" || finishReason === "interrupted") {
+      throw new Error("Narration was interrupted");
+    }
+    const usage = await result.usage;
+    return { text, usage: { inputTokens: usage.inputTokens ?? null,
+      outputTokens: usage.outputTokens ?? null } };
+  };
+}
+
+export const narrateWithModel: Narrator = (onText) => narratorForModel(configuredModel())(onText);

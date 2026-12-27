@@ -97,7 +97,142 @@ afterAll(async () => {
 
 beforeEach(resetFixtures);
 
+describe("group orders", () => {
+  it("moves a host cart into a private group and limits the shared link to signed-in members", async () => {
+    await service.addToCart(user, "D0001", 1);
+    const created = await service.createGroup(user);
+    expect((await service.viewCart(user)).items).toEqual([]);
+    expect((await service.viewGroup(user, created.id)).items[0]?.dishId).toBe("D0001");
+    await expect(service.viewGroup(otherUser, created.id))
+      .rejects.toMatchObject({ code: "GROUP_NOT_FOUND" });
+    const joined = await service.joinGroup(otherUser, created.inviteToken);
+    expect(joined.memberCount).toBe(2);
+    expect(joined.items[0]?.canEdit).toBe(false);
+    await service.setGroupItem(otherUser, created.id, "D0004", 2);
+    const group = await service.viewGroup(user, created.id);
+    expect(group.totalRupees).toBe(340);
+    expect(group.items.find((item) => item.dishId === "D0004")?.canEdit).toBe(false);
+    await expect(service.setGroupItem(otherUser, created.id, "D0001", 0))
+      .rejects.toMatchObject({ code: "GROUP_ITEM_NOT_FOUND" });
+    expect((await service.groupMenu(otherUser, created.id)).dishes.find((dish) => dish.id === "D0005")?.canAdd)
+      .toBe(true);
+    await service.revokeGroupInvite(user, created.id);
+    await expect(service.joinGroup(await insertUser(), created.inviteToken))
+      .rejects.toMatchObject({ code: "INVITE_INVALID" });
+    const newInvite = await service.rotateGroupInvite(user, created.id);
+    expect(newInvite.inviteToken).not.toBe(created.inviteToken);
+    expect((await service.joinGroup(await insertUser(), newInvite.inviteToken)).memberCount).toBe(3);
+    await pool.query("update groups set invite_expires_at = $1 where id = $2",
+      [new Date(now.getTime() - 1000), created.id]);
+    await expect(service.joinGroup(await insertUser(), newInvite.inviteToken))
+      .rejects.toMatchObject({ code: "INVITE_INVALID" });
+  });
+
+  it("checks each contributor's diet, allergens, restaurant and availability", async () => {
+    await service.addToCart(user, "D0004", 1);
+    const created = await service.createGroup(user);
+    const jainFriend = await insertUser("jain", ["peanut"]);
+    await service.joinGroup(jainFriend, created.inviteToken);
+    await expect(service.setGroupItem(jainFriend, created.id, "D0001", 1))
+      .rejects.toMatchObject({ code: "DIET_CONFLICT" });
+    await expect(service.setGroupItem(jainFriend, created.id, "D0005", 1))
+      .rejects.toMatchObject({ code: "DIET_CONFLICT" });
+    await expect(service.setGroupItem(jainFriend, created.id, "D0007", 1))
+      .rejects.toMatchObject({ code: "GROUP_RESTAURANT_CONFLICT" });
+    await service.setGroupItem(jainFriend, created.id, "D0004", 1);
+    await pool.query("update profiles set diet = 'veg', allergens = array['peanut']::text[] where user_id = $1", [jainFriend]);
+    await service.setGroupItem(jainFriend, created.id, "D0004", 2);
+    await expect(service.setGroupItem(jainFriend, created.id, "D0005", 1))
+      .rejects.toMatchObject({ code: "ALLERGEN_CONFLICT" });
+    await pool.query("update profiles set diet = 'jain' where user_id = $1", [user]);
+    await pool.query("update restaurants set is_open = false where id = 'R001'");
+    await expect(service.previewGroup(user, created.id, {}))
+      .rejects.toMatchObject({ code: "RESTAURANT_CLOSED" });
+  });
+
+  it("invalidates a preview after an edit and creates one host-owned order under parallel placement", async () => {
+    await service.addToCart(user, "D0001", 1);
+    const created = await service.createGroup(user);
+    await service.joinGroup(otherUser, created.inviteToken);
+    const oldPreview = await service.previewGroup(user, created.id, { maxTotal: 500 });
+    await expect(service.previewGroup(otherUser, created.id, {}))
+      .rejects.toMatchObject({ code: "GROUP_NOT_HOST" });
+    await service.setGroupItem(otherUser, created.id, "D0004", 1);
+    await expect(service.placeGroup(user, created.id, { confirmationId: oldPreview.confirmationId }))
+      .rejects.toMatchObject({ code: "GROUP_CHANGED" });
+    const addressPreview = await service.previewGroup(user, created.id, { maxTotal: 500 });
+    await pool.query("update profiles set address = 'New address' where user_id = $1", [user]);
+    await expect(service.placeGroup(user, created.id, { confirmationId: addressPreview.confirmationId }))
+      .rejects.toMatchObject({ code: "GROUP_CHANGED" });
+    const preview = await service.previewGroup(user, created.id, { maxTotal: 500 });
+    const attempts = await Promise.allSettled([
+      service.placeGroup(user, created.id, { confirmationId: preview.confirmationId }),
+      service.placeGroup(user, created.id, { confirmationId: preview.confirmationId }),
+    ]);
+    expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("1");
+    const orderId = (await service.viewGroup(user, created.id)).orderId;
+    expect(orderId).toBeTruthy();
+    await pool.query("update dishes set price_rupees = 999 where id = 'D0001'");
+    expect((await service.viewGroup(user, created.id)).totalRupees).toBe(220);
+    expect((await service.viewGroup(otherUser, created.id)).items.find((item) => item.dishId === "D0001")?.unitPriceRupees)
+      .toBe(100);
+    expect(await service.viewGroup(otherUser, created.id))
+      .toMatchObject({ status: "PLACED", orderId: null });
+    await expect(service.trackOrder(otherUser, orderId!))
+      .rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+    await expect(service.joinGroup(await insertUser(), created.inviteToken))
+      .rejects.toMatchObject({ code: "INVITE_INVALID" });
+  });
+
+  it("serializes two members editing the same draft", async () => {
+    await service.addToCart(user, "D0001", 1);
+    const created = await service.createGroup(user);
+    await service.joinGroup(otherUser, created.inviteToken);
+    await Promise.all([
+      service.setGroupItem(user, created.id, "D0001", 2),
+      service.setGroupItem(otherUser, created.id, "D0004", 3),
+    ]);
+    const group = await service.viewGroup(user, created.id);
+    expect(group.version).toBe(3);
+    expect(group.totalRupees).toBe(560);
+    expect(group.items).toHaveLength(2);
+  });
+
+  it("requires the host's high-value confirmation and rejects expired group confirmations", async () => {
+    await service.addToCart(user, "D0006", 1);
+    const created = await service.createGroup(user);
+    const preview = await service.previewGroup(user, created.id, {});
+    await expect(service.placeGroup(user, created.id, { confirmationId: preview.confirmationId }))
+      .rejects.toMatchObject({ code: "HIGH_VALUE_CONFIRMATION_REQUIRED" });
+    await pool.query("update group_confirmations set expires_at = $1 where id = $2",
+      [new Date(now.getTime() - 1000), preview.confirmationId]);
+    await expect(service.placeGroup(user, created.id, { confirmationId: preview.confirmationId,
+      confirmHighValue: true })).rejects.toMatchObject({ code: "CONFIRMATION_EXPIRED" });
+    const fresh = await service.previewGroup(user, created.id, {});
+    const placed = await service.placeGroup(user, created.id, { confirmationId: fresh.confirmationId,
+      confirmHighValue: true });
+    expect(placed.totalRupees).toBe(2101);
+  });
+});
+
 describe("search and menu", () => {
+  it("ranks a user's past dishes and rechecks current diet and restaurant availability", async () => {
+    expect(await service.searchDishes(user, { previouslyOrdered: true })).toEqual([]);
+    await service.addToCart(user, "D0001", 2);
+    const preview = await service.previewOrder(user, {});
+    await service.placeOrder(user, { confirmationId: preview.confirmationId });
+    const previous = await service.searchDishes(user, { previouslyOrdered: true });
+    expect(previous.map((dish) => dish.id)).toEqual(["D0001"]);
+    expect(await service.searchDishes(otherUser, { previouslyOrdered: true })).toEqual([]);
+
+    await pool.query("update profiles set diet = 'jain' where user_id = $1", [user]);
+    expect(await service.searchDishes(user, { previouslyOrdered: true })).toEqual([]);
+    await pool.query("update profiles set diet = 'veg' where user_id = $1", [user]);
+    await pool.query("update restaurants set is_open = false where id = 'R001'");
+    expect(await service.searchDishes(user, { previouslyOrdered: true })).toEqual([]);
+  });
+
   it("filters by profile, cuisine, veg type, price, rating, spice, allergens and ETA", async () => {
     const results = await service.searchDishes(user, {
       cuisine: "Indian",

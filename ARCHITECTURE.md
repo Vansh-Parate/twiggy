@@ -176,3 +176,72 @@
 - **What:** Reuse the existing cuisine illustration as a 36 px thumbnail beside the cart’s restaurant name on desktop and mobile. `viewCart` returns the restaurant cuisine it already reads, and both card components use one small image map. The cart labels the thumbnail illustrative.
 - **Why:** The image gives the receipt a visual anchor without implying the generated cuisine photo shows the exact dish or adding another database lookup.
 - **Rejected:** Repeating the thumbnail on every dish row, guessing an image from a dish name, or accepting an image path from untrusted catalog text.
+
+## Good-to-have follow-up: Streaming, past choices, and status in chat
+
+- **What:** Stream tool events immediately and stream a short model-written introduction only for browse cards through AI SDK `streamText`. Keep safety, price, preview, and order wording in code. Reject a model introduction that makes factual claims, asks a question, or fails; clear partial text and use the code-owned introduction. Record provider-reported token usage for both model calls.
+- **Why:** Browse replies can appear as the model produces them, while MCP and the commerce domain remain the source of restaurant facts and order decisions. A second model call costs time and tokens, so it is limited to browse replies.
+- **Rejected:** Splitting a finished reply into artificial chunks, streaming model-written prices or safety claims, and passing untrusted catalog descriptions to the narrator.
+- **What:** Add `previously_ordered` to the existing authenticated search tool. Read non-cancelled order items for that user, rank by ordered quantity, and apply current diet, allergy, and restaurant checks before offering one past choice. A yes adds and previews it; only another yes after preview can place an order.
+- **Why:** Past orders already hold the needed preference signal, and the existing search tool keeps Genie on its MCP path without a ninth tool or a separate preference table.
+- **Rejected:** Inferring a favorite from chat text, trusting a stale order snapshot as currently safe, adding a ninth MCP tool, or sharing choices across users.
+- **What:** Append authenticated SSE status events to the chat as deduplicated status rows. Rebuild them from the order event history in the stream's initial payload after reload, alongside the compact tracking card.
+- **Why:** Status changes are visible in the conversation without another model call, while the order simulator and saved events remain authoritative.
+- **Rejected:** Asking the model to paraphrase status, duplicating rows on reconnect, or using only browser memory for restored status.
+- **What:** Route an explicit “order from/at [restaurant]” request through the named restaurant search even when the planner labels the message as browsing or asking.
+- **Why:** A live evaluation showed the planner can classify such a request as browsing, which previously dropped the restaurant name and returned unrelated cards. The named search can state that the restaurant is absent and offer a real alternative.
+- **Rejected:** Relying on the planner label alone or adding a special case for the missing dataset restaurant.
+- **What:** Treat a meal request stated through dietary needs as actionable even when the planner labels it as a question. Search with the authenticated profile's diet and allergens, add a safe match, and preview it.
+- **Why:** A live evaluation showed “Jain, gluten-free food” could be classified as too vague despite specifying a clear food need. The domain still decides which dishes meet the stored profile.
+- **Rejected:** Asking for a cuisine as the only response to a clear dietary meal need or treating model classification as the safety check.
+
+## Bonus follow-up: Starter prompts and focused tracking
+
+- **What:** Show two compact prompt buttons above the composer when the cart is empty and no preview is pending. Choose breakfast, lunch, snack, or dinner from India local time, with the saved budget when positive. Use the authenticated REST search with `previously_ordered=true` to show “Order my usual” only when a past dish is currently safe; otherwise show “Browse restaurants.” A tap sends an ordinary Genie message.
+- **Why:** The prompts make the first action easier without adding a tool or making a browser-side food decision. Genie and the commerce domain still check the choice and require a preview and a separate order confirmation.
+- **Rejected:** Guessing current weather without a live source, inventing a favorite from chat history, showing “my usual” when no safe past choice exists, or allowing a prompt to place an order directly.
+- **What:** Keep live SSE order updates in the compact tracking card above the conversation and remove duplicate status lines from the transcript.
+- **Why:** The card already makes current status and ETA visible, and repeating each change in the chat adds noise.
+- **Rejected:** Removing live tracking, relying on the model to report status, or keeping the same update in both locations.
+
+## Bonus: Group orders from a shared link
+
+- **What:** Start a group from a host's nonempty personal cart, selecting its restaurant and moving those items into a separate group draft. Friends sign in through a random, 7-day invite link. Store only the link's SHA-256 hash, and let the host replace or disable it. Members can view the draft and edit only their own quantities; the host alone previews and places the combined order through authenticated REST routes and the commerce domain.
+- **Why:** Separate group items preserve the one-cart-per-user and authenticated cart/order scope rules. The shared link grants membership, while the session identifies each contributor. One restaurant and one host destination keep ETA and checkout unambiguous. The original eight MCP tools remain stable for external clients.
+- **Rejected:** Letting a friend mutate the host's private cart, using the link alone as a login, accepting a user id or total from the browser, or adding a ninth MCP tool.
+- **What:** Lock the group draft for edits, preview, and placement. Recheck each contributor's current diet and allergens, restaurant availability, prices, and the host's destination. Bind a 10-minute group confirmation to the host, draft version, items, total, and destination; consume it in the same transaction that creates the host-owned order. Require an extra high-value confirmation above ₹2,000. A draft edit invalidates the prior preview.
+- **Why:** Concurrent friends can edit without lost draft versions, and two simultaneous placement requests can create only one order. The existing order simulator tracks the resulting host-owned order. Friends see that the host placed it, while only the host can read its order status.
+- **Rejected:** Trusting the browser's displayed total, sharing an order id as access to another user's order, or treating the invite link as order consent.
+- **What:** Snapshot each group line's unit price and the group total when placement commits; keep showing those amounts on the placed group page.
+- **Why:** Menu prices can change after checkout, but the receipt should match the host-owned order that was actually placed.
+- **Rejected:** Recalculating a placed group's total from today's menu prices or letting friends query the host's order row to recover its total.
+
+## Bonus: Voice and Hinglish
+
+- **What:** Use browser speech recognition to fill the editable composer and browser speech synthesis to read only completed Genie replies. Offer English and Hinglish speech modes, a microphone stop control, and an explicit read-aloud toggle.
+- **Why:** Voice follows the same submitted-message path as typing, preserving the existing preview and fresh-confirmation checks. Browser APIs need no audio service or stored recording. Unsupported browsers retain typed chat; the UI says browser speech processing may occur outside Twiggy.
+- **Rejected:** Auto-sending recognition results, speaking tool traces or partial order facts, recording audio on our server, or making speech a requirement to order.
+- **What:** Initially accepted a presentation-only `reply_style` in Genie turns, recognized common standalone Hinglish assent and quantity and spending expressions in code, and provided code-owned Hinglish preview, high-value, and key clarification wording. The selector and `reply_style` were later removed in favor of automatic detection below. Teach the structured planner to interpret Hinglish food requests.
+- **Why:** “Haan” still has to arrive as a distinct user turn after a valid preview, and the second assent for orders above ₹2,000 remains a separate turn. The commerce domain and MCP contract stay unchanged.
+- **Rejected:** Letting the model decide whether a spoken phrase authorized placement, translating order facts with a second model call, or adding voice fields to MCP tools.
+- **What:** Remove the language selector and infer Hinglish reply style from the submitted text; use the previous Genie reply for style continuity through a confirmation or card action. Keep the browser recognizer at `en-IN` and the transcript editable.
+- **Why:** A typed or dictated request can switch languages without an extra setting, while confirmations stay bound to the same server preview. Browser speech recognition has no reliable mixed-language auto-detection guarantee.
+- **Rejected:** Claiming that Web Speech API auto-detects spoken English and Hindi, or using the model to authorize a confirmation.
+- **What:** Use Lucide React for existing small action icons, Radix Dropdown Menu for audio options, and Radix Select for city and diet on signup and profile. Keep the current spacing, rounded surfaces, and labels.
+- **Why:** The icon set is consistent and the dropdowns provide keyboard navigation and focus handling without custom menu code. The production JavaScript grew from about 107 KB to 154 KB gzipped in the measured builds; this is the cost of the primitives and icons.
+- **Rejected:** Hand-drawn icon SVGs and text glyphs for actions, or building dropdown interaction ourselves.
+
+## Follow-up: Group navigation and theme
+
+- **What:** Keep **Group order** visible in the navbar. Before a group exists, show a short start guide and a route back to dish browsing; keep actual group creation in the nonempty cart. The empty cart also names that step.
+- **Why:** The group feature is discoverable before checkout without creating a draft from an empty cart. After creation, the same navbar item opens the active group.
+- **Rejected:** Hiding the nav item until creation or silently moving cart items when the user clicks navigation.
+- **What:** Add a light/dark icon toggle on account and signed-in screens. Store the choice in browser local storage, apply it to the document, and use dark surfaces across chat, receipts, group pages, forms, and portalled menus.
+- **Why:** Theme choice follows the user across page reloads and keeps the existing layout and accent. A small startup script applies the saved choice before React loads to avoid a light flash.
+- **Rejected:** Switching only the page background, storing theme in the user profile, or adding theme controls to ordering APIs.
+- **What:** Refresh saved Genie history when chat mounts after a navbar visit, unless a new turn has already started.
+- **Why:** Moving to the group guide and back should restore the conversation without overwriting an in-progress streamed reply.
+- **Rejected:** Relying on the original account snapshot after navigation or keeping every page mounted only to preserve chat text.
+- **What:** Default to dark when no browser theme preference exists, while honoring a previously saved light choice.
+- **Why:** The dark theme is the requested starting appearance, and a user's manual change should survive reloads.
+- **Rejected:** Overwriting saved light preferences whenever the app starts.

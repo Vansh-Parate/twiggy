@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { OrderStatus } from "./api.js";
 
 const steps = [
@@ -50,7 +51,7 @@ export function OrderTracking({ orderId, order, error }: {
       aria-valuetext={status ? steps[stage]?.label ?? "Checking status" : "Checking status"}>
       <span style={{ width: `${completed * 20}%` }} />
     </div>}
-    <details className="order-details"><summary>View full status</summary>
+    <details className="order-details"><summary>View full status <ChevronDown size={14} aria-hidden="true" /></summary>
       <p className="order-reference">Order #{orderId.slice(0, 8)} · Live updates</p>
       {timeline}
     </details>

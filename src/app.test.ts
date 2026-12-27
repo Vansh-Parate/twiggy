@@ -69,6 +69,42 @@ function signup(email: string) {
   });
 }
 
+describe("group order routes", () => {
+  it("requires a session, admits a link holder, and lets only the host place", async () => {
+    const host = request.agent(app);
+    const friend = request.agent(app);
+    const stranger = request.agent(app);
+    expect((await host.post("/api/auth/signup").send({ email: "host-group@example.com",
+      password: "strong-password-123", profile: { city: "Bengaluru", diet: "veg" } })).status).toBe(201);
+    expect((await friend.post("/api/auth/signup").send({ email: "friend-group@example.com",
+      password: "strong-password-123", profile: { city: "Bengaluru", diet: "veg" } })).status).toBe(201);
+    expect((await stranger.post("/api/auth/signup").send({ email: "stranger-group@example.com",
+      password: "strong-password-123", profile: { city: "Bengaluru", diet: "veg" } })).status).toBe(201);
+    expect((await request(app).post("/api/groups")).status).toBe(401);
+    await host.post("/api/cart/items").send({ dish_id: "D0001", quantity: 1 });
+    const created = await host.post("/api/groups");
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    const token = created.body.inviteToken as string;
+    expect(token.length).toBeGreaterThan(20);
+    expect((await stranger.get(`/api/groups/${id}`)).status).toBe(404);
+    expect((await friend.post("/api/groups/join").send({ invite_token: token })).status).toBe(200);
+    expect((await friend.put(`/api/groups/${id}/items/D0002`).send({ quantity: 1 })).body.error.code)
+      .toBe("DIET_CONFLICT");
+    expect((await friend.put(`/api/groups/${id}/items/D0001`).send({ quantity: 2 })).status).toBe(200);
+    expect((await friend.post(`/api/groups/${id}/preview`).send({})).status).toBe(403);
+    const preview = await host.post(`/api/groups/${id}/preview`).send({ max_total: 500 });
+    expect(preview.status).toBe(200);
+    expect(preview.body.totalRupees).toBe(360);
+    const foreign = await friend.post(`/api/groups/${id}/place`).send({ confirmation_id: preview.body.confirmationId });
+    expect(foreign.body.error.code).toBe("CONFIRMATION_INVALID");
+    const placed = await host.post(`/api/groups/${id}/place`).send({ confirmation_id: preview.body.confirmationId });
+    expect(placed.status).toBe(201);
+    expect((await friend.get(`/api/orders/${placed.body.id}`)).status).toBe(404);
+    expect((await host.get(`/api/orders/${placed.body.id}`)).status).toBe(200);
+  }, 30000);
+});
+
 describe("auth and profile routes", () => {
   it("reports the signup fields that failed validation", async () => {
     const response = await request(app).post("/api/auth/signup").send({

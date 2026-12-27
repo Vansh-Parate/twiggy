@@ -46,6 +46,27 @@ export const statusSchema = z.object({
   estimatedDeliveryAt: z.string().nullable(),
   events: z.array(z.object({ status: z.string(), occurredAt: z.string() })),
 });
+export const groupSchema = z.object({
+  id: z.uuid(), status: z.enum(["OPEN", "PLACED"]), version: z.number().int(),
+  isHost: z.boolean(), memberCount: z.number().int(),
+  restaurant: z.object({ id: z.string(), name: z.string(), cuisine: z.string() }),
+  items: z.array(z.object({ dishId: z.string(), name: z.string(), quantity: z.number().int(),
+    unitPriceRupees: z.number().int(), lineTotalRupees: z.number().int(),
+    contributor: z.enum(["You", "Host", "Friend"]), canEdit: z.boolean() })),
+  totalRupees: z.number().int(), orderId: z.uuid().nullable(),
+});
+export const groupMenuSchema = z.object({
+  restaurant: z.object({ id: z.string(), name: z.string(), cuisine: z.string(), isOpen: z.boolean() }),
+  dishes: z.array(z.object({ id: z.string(), name: z.string(), priceRupees: z.number().int(),
+    vegType: z.enum(["veg", "egg", "nonveg"]), spiceLevel: z.number().int(),
+    canAdd: z.boolean(), unsafeReasons: z.array(z.string()) })),
+});
+export const groupPreviewSchema = z.object({
+  confirmationId: z.uuid(), expiresAt: z.string(), totalRupees: z.number().int(),
+  items: z.array(z.object({ dishId: z.string(), name: z.string(), quantity: z.number().int(),
+    unitPriceRupees: z.number().int() })),
+  destination: z.object({ city: z.string(), address: z.string().nullable() }),
+});
 
 export type Profile = z.infer<typeof profileSchema>;
 export type Cart = z.infer<typeof cartSchema>;
@@ -54,6 +75,9 @@ export type Preview = z.infer<typeof previewSchema>;
 export type Order = z.infer<typeof orderSchema>;
 export type Recommendation = z.infer<typeof recommendationSchema>;
 export type OrderStatus = z.infer<typeof statusSchema>;
+export type Group = z.infer<typeof groupSchema>;
+export type GroupMenu = z.infer<typeof groupMenuSchema>;
+export type GroupPreview = z.infer<typeof groupPreviewSchema>;
 export type ToolTrace = { tool: string; input: Record<string, unknown>; error: boolean; output?: unknown };
 
 async function request<T extends z.ZodTypeAny>(path: string, schema: T, init?: RequestInit): Promise<z.infer<T>> {
@@ -74,6 +98,34 @@ async function request<T extends z.ZodTypeAny>(path: string, schema: T, init?: R
 export const getProfile = () => request("/api/profile", profileSchema);
 export const getCart = () => request("/api/cart", cartSchema);
 export const getGenieState = () => request("/api/genie/state", genieStateSchema);
+export const createGroup = () => request("/api/groups", z.object({ id: z.uuid(), inviteToken: z.string() }),
+  { method: "POST" });
+export const joinGroup = (inviteToken: string) => request("/api/groups/join", groupSchema,
+  { method: "POST", body: JSON.stringify({ invite_token: inviteToken }) });
+export const getGroup = (id: string) => request(`/api/groups/${encodeURIComponent(id)}`, groupSchema);
+export const getGroupMenu = (id: string) => request(`/api/groups/${encodeURIComponent(id)}/menu`, groupMenuSchema);
+export const setGroupItem = (id: string, dishId: string, quantity: number) => request(
+  `/api/groups/${encodeURIComponent(id)}/items/${encodeURIComponent(dishId)}`, groupSchema,
+  { method: "PUT", body: JSON.stringify({ quantity }) });
+export const rotateGroupInvite = (id: string) => request(`/api/groups/${encodeURIComponent(id)}/invite`,
+  z.object({ inviteToken: z.string() }), { method: "POST" });
+export const revokeGroupInvite = (id: string) => request(`/api/groups/${encodeURIComponent(id)}/invite`,
+  z.object({ revoked: z.boolean() }), { method: "DELETE" });
+export const previewGroup = (id: string, maxTotal?: number) => request(
+  `/api/groups/${encodeURIComponent(id)}/preview`, groupPreviewSchema,
+  { method: "POST", body: JSON.stringify(maxTotal === undefined ? {} : { max_total: maxTotal }) });
+export const placeGroup = (id: string, confirmationId: string, confirmHighValue: boolean) => request(
+  `/api/groups/${encodeURIComponent(id)}/place`,
+  z.object({ id: z.uuid(), status: z.string(), totalRupees: z.number().int(),
+    estimatedDeliveryAt: z.string().nullable() }),
+  { method: "POST", body: JSON.stringify({ confirmation_id: confirmationId,
+    confirm_high_value: confirmHighValue }) });
+export const getOrderStatus = (id: string) => request(`/api/orders/${encodeURIComponent(id)}`, statusSchema);
+export const hasSafePastOrder = async () => {
+  const dishes = await request("/api/search?previously_ordered=true",
+    z.array(z.object({ canAdd: z.boolean() })));
+  return dishes.some((dish) => dish.canAdd);
+};
 export const logIn = (email: string, password: string) => request("/api/auth/login", z.object({ userId: z.string() }), {
   method: "POST", body: JSON.stringify({ email, password }),
 });
@@ -88,7 +140,7 @@ export const saveProfile = (profile: Partial<Profile>) => request("/api/profile"
 export const logOut = () => request("/api/auth/logout", z.null(), { method: "POST" });
 
 export type StreamEvent =
-  | { event: "ready" | "done"; data: Record<string, never> }
+  | { event: "ready" | "done" | "text_reset"; data: Record<string, never> }
   | { event: "tool_start"; data: { tool: string; input: Record<string, unknown> } }
   | { event: "tool_end"; data: { trace: ToolTrace } }
   | { event: "text_delta"; data: { text: string } }
@@ -111,7 +163,7 @@ export function parseStreamEvent(block: string): StreamEvent | null {
   if (!event || !data) return null;
   const value: unknown = JSON.parse(data);
   switch (event) {
-    case "ready": case "done": return { event, data: {} };
+    case "ready": case "done": case "text_reset": return { event, data: {} };
     case "tool_start": return { event, data: toolStartSchema.parse(value) };
     case "tool_end": return { event, data: toolEndSchema.parse(value) };
     case "text_delta": return { event, data: z.object({ text: z.string() }).parse(value) };

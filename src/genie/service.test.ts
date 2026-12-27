@@ -6,7 +6,7 @@ import { Client, Pool } from "pg";
 import request from "supertest";
 import { createApp } from "../app.js";
 import { cityCoordinates } from "../db/city-coordinates.js";
-import { type GeniePlan } from "./model.js";
+import { type GeniePlan, type Narrator } from "./model.js";
 
 const schemaName = `twiggy_genie_test_${randomUUID().replaceAll("-", "")}`;
 let admin: Client;
@@ -24,6 +24,7 @@ function plan(values: Partial<GeniePlan>): GeniePlan {
 
 const planner = async ({ message }: { message: string }) => {
   if (/missing restaurant/i.test(message)) return plan({ restaurant: "Unknown Place" });
+  if (/chef's choice/i.test(message)) return plan({ action: "browse_restaurants" });
   if (/generic dinner/i.test(message)) return plan({ food: "dinner" });
   if (/dessert/i.test(message)) return plan({ food: "dessert" });
   if (/swap/i.test(message)) return plan({ action: "swap", target: "paneer" });
@@ -35,8 +36,8 @@ const planner = async ({ message }: { message: string }) => {
   return plan({ action: "ask", question: "What food would you like?" });
 };
 
-async function startApp() {
-  const app = createApp(pool, { mcpUrl: () => `${base}/mcp`, planner }).app;
+async function startApp(narrator: Narrator | null = null) {
+  const app = createApp(pool, { mcpUrl: () => `${base}/mcp`, planner, narrator }).app;
   server = await new Promise((resolve, reject) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
     listener.once("error", reject);
@@ -101,6 +102,69 @@ function send(agent: Awaited<ReturnType<typeof account>>, message: string) {
 }
 
 describe("Genie through its own MCP server", () => {
+  it("uses submitted Hinglish assent only after preview, with a second assent for high value", async () => {
+    const agent = await account();
+    const early = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "haan" });
+    expect(early.body.order).toBeNull();
+    const added = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "mujhe Paneer Curry chahiye" });
+    expect(added.body.preview.total_rupees).toBe(500);
+    expect(added.body.message).toContain("naya message \"haan\"");
+    const changed = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "5 kar do" });
+    expect(changed.body.preview.total_rupees).toBe(2500);
+    expect((await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "nahi" })).body.order).toBeNull();
+    // A non-affirmative edit clears the prior preview, so create a fresh one.
+    const fresh = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      action: "cart_item", dish_id: "D0004", change: "increase" });
+    expect(fresh.body.preview.total_rupees).toBe(3000);
+    const first = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "haan" });
+    expect(first.body.order).toBeNull();
+    expect(first.body.message).toContain("ek aur alag \"haan\"");
+    const second = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "haan" });
+    expect(second.body.order.status).toBe("PLACED");
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("1");
+  }, 30000);
+
+  it("keeps a Hinglish spending ceiling on the server", async () => {
+    const agent = await account();
+    const response = await agent.post("/api/genie/turn").send({ event_id: randomUUID(),
+      message: "paneer 400 ke andar" });
+    expect(response.body.order).toBeNull();
+    expect(response.body.preview).toBeNull();
+    expect((await agent.get("/api/cart")).body.items).toEqual([]);
+  }, 30000);
+
+  it("passes live narrator chunks through SSE before the checked card state", async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    try {
+      await startApp(async (onText) => {
+        onText("Here are ");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        onText("some choices.");
+        return { text: "Here are some choices.",
+          usage: { inputTokens: 8, outputTokens: 5 } };
+      });
+      const agent = await account();
+      const response = await agent.post("/api/genie/stream")
+        .send({ event_id: randomUUID(), message: "What restaurants are available?" });
+      expect(response.status).toBe(200);
+      const events = [...response.text.matchAll(/^event: (.+)$/gm)].map((match) => match[1]);
+      expect(events.indexOf("tool_end")).toBeLessThan(events.indexOf("text_delta"));
+      expect(events.indexOf("text_delta")).toBeLessThan(events.indexOf("state"));
+      const chunks = [...response.text.matchAll(/event: text_delta\ndata: ({.+})/g)]
+        .map((match) => (JSON.parse(match[1]!) as { text: string }).text);
+      expect(chunks).toEqual(["Here are ", "some choices."]);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await startApp();
+    }
+  }, 30000);
+
   it("streams tool progress, text, and receipt state in order", async () => {
     const agent = await account();
     const response = await agent.post("/api/genie/stream")
@@ -129,11 +193,39 @@ describe("Genie through its own MCP server", () => {
     expect(vague.status).toBe(200);
     expect(vague.body.message).toBe("What food or cuisine are you in the mood for?");
     expect(vague.body.message.match(/\?/g)).toHaveLength(1);
-    expect(vague.body.tool_trace.map((entry: { tool: string }) => entry.tool)).toEqual(["view_cart"]);
+    expect(vague.body.tool_trace.map((entry: { tool: string }) => entry.tool))
+      .toEqual(["view_cart", "search_restaurants"]);
     const empty = await send(agent, "make it two");
     expect(empty.body.message).toBe("Which dish would you like two of?");
     expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("0");
   });
+
+  it("offers a safe usual from a REST order and waits for a separate order approval", async () => {
+    const agent = await account();
+    const other = await account("b@example.com");
+    expect((await agent.post("/api/cart/items").send({ dish_id: "D0001", quantity: 1 })).status).toBe(200);
+    const preview = await agent.post("/api/orders/preview").send({});
+    expect(preview.status).toBe(200);
+    expect((await agent.post("/api/orders").send({ confirmation_id: preview.body.confirmationId })).status).toBe(201);
+
+    const usual = await send(agent, "my usual");
+    expect(usual.body.message).toBe("Would you like your usual Veg Bowl from Safe Kitchen?");
+    expect(usual.body.tool_trace.map((entry: { tool: string; input: { previously_ordered?: boolean } }) =>
+      [entry.tool, entry.input.previously_ordered])).toEqual([
+      ["view_cart", undefined], ["search_restaurants", true],
+    ]);
+    expect(usual.body.cart.items).toEqual([]);
+    expect(usual.body.preview).toBeNull();
+    expect((await send(other, "my usual")).body.message).toContain("could not find a safe previous order");
+
+    const accepted = await send(agent, "yes");
+    expect(accepted.body.preview.total_rupees).toBe(120);
+    expect(accepted.body.order).toBeNull();
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("1");
+    const placed = await send(agent, "yes");
+    expect(placed.body.order.status).toBe("PLACED");
+    expect((await pool.query("select count(*) from orders")).rows[0].count).toBe("2");
+  }, 30000);
 
   it("browses safe restaurants instead of repeating a clear restaurant request", async () => {
     const agent = await account();
@@ -296,7 +388,7 @@ describe("Genie through its own MCP server", () => {
     expect(accepted.body.order).toBeNull();
   }, 30000);
 
-  it("checks a named restaurant even when the planner asks for a dish", async () => {
+  it("checks a named restaurant even when the planner chooses browsing", async () => {
     const agent = await account();
     const offer = await send(agent, "order from Unknown Place, chef's choice");
     expect(offer.body.message).toContain("Unknown Place");
@@ -311,6 +403,14 @@ describe("Genie through its own MCP server", () => {
     const response = await send(agent, "a generic dinner");
     expect(response.body.preview.total_rupees).toBe(120);
     expect(response.body.cart.items[0].dish_id).toBe("D0001");
+  }, 30000);
+
+  it("acts on a dietary meal need even if the planner asks for a cuisine", async () => {
+    const agent = await account();
+    const response = await send(agent, "vegetarian food");
+    expect(response.body.preview.total_rupees).toBe(120);
+    expect(response.body.cart.items[0].dish_id).toBe("D0001");
+    expect(response.body.order).toBeNull();
   }, 30000);
 
   it("reports an unavailable food without offering an unrelated dish", async () => {

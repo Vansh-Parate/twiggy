@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { MockLanguageModelV4 } from "ai/test";
-import { ModelConfigurationError, planWithModel, plannerForModel, type GeniePlan } from "./model.js";
+import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
+import { ModelConfigurationError, narratorForModel, planWithModel, plannerForModel,
+  type GeniePlan } from "./model.js";
 
 it("explains missing model configuration before making a provider request", async () => {
   vi.stubEnv("AI_PROVIDER", "");
@@ -41,4 +42,44 @@ it("uses AI SDK structured output for a bounded food plan", async () => {
   expect(actual).toEqual(plan);
   expect(usage).toEqual({ inputTokens: 10, outputTokens: 20 });
   expect(model.doGenerateCalls).toHaveLength(1);
+});
+
+it("streams a generic card introduction with provider-reported usage", async () => {
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({ stream: convertArrayToReadableStream([
+      { type: "stream-start", warnings: [] },
+      { type: "text-start", id: "intro" },
+      { type: "text-delta", id: "intro", delta: "Here are " },
+      { type: "text-delta", id: "intro", delta: "some options to explore." },
+      { type: "text-end", id: "intro" },
+      { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: {
+        inputTokens: { total: 8, noCache: 8, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 7, text: 7, reasoning: undefined },
+      } },
+    ]) }),
+  });
+  const chunks: string[] = [];
+  const result = await narratorForModel(model)((chunk) => chunks.push(chunk));
+  expect(chunks).toEqual(["Here are ", "some options to explore."]);
+  expect(result).toEqual({ text: "Here are some options to explore.",
+    usage: { inputTokens: 8, outputTokens: 7 } });
+});
+
+it("rejects a streamed claim about an order before displaying that chunk", async () => {
+  const model = new MockLanguageModelV4({
+    doStream: async () => ({ stream: convertArrayToReadableStream([
+      { type: "stream-start", warnings: [] },
+      { type: "text-start", id: "intro" },
+      { type: "text-delta", id: "intro", delta: "Your order is ready." },
+      { type: "text-end", id: "intro" },
+      { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: {
+        inputTokens: { total: 8, noCache: 8, cacheRead: undefined, cacheWrite: undefined },
+        outputTokens: { total: 5, text: 5, reasoning: undefined },
+      } },
+    ]) }),
+  });
+  const chunks: string[] = [];
+  await expect(narratorForModel(model)((chunk) => chunks.push(chunk)))
+    .rejects.toThrow("Narration did not meet display rules");
+  expect(chunks).toEqual([]);
 });

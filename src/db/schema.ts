@@ -188,6 +188,57 @@ export const genieState = pgTable("genie_state", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Group drafts are separate from each participant's private cart. The host owns checkout.
+export const groups = pgTable("groups", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  hostUserId: uuid("host_user_id").notNull().references(() => users.id),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id),
+  inviteHash: text("invite_hash").unique(),
+  inviteExpiresAt: timestamp("invite_expires_at", { withTimezone: true }),
+  status: text("status").notNull().default("OPEN"),
+  version: integer("version").notNull().default(1),
+  orderId: uuid("order_id").references(() => orders.id),
+  placedTotalRupees: integer("placed_total_rupees"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index("groups_host_idx").on(table.hostUserId),
+  check("groups_status_valid", sql`${table.status} in ('OPEN', 'PLACED')`),
+]);
+
+export const groupMembers = pgTable("group_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id),
+}, (table) => [
+  uniqueIndex("group_members_group_user_unique").on(table.groupId, table.userId),
+]);
+
+export const groupItems = pgTable("group_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  dishId: text("dish_id").notNull().references(() => dishes.id),
+  quantity: integer("quantity").notNull(),
+  placedUnitPriceRupees: integer("placed_unit_price_rupees"),
+}, (table) => [
+  uniqueIndex("group_items_group_user_dish_unique").on(table.groupId, table.userId, table.dishId),
+  check("group_items_quantity_positive", sql`${table.quantity} > 0`),
+]);
+
+export const groupConfirmations = pgTable("group_confirmations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: uuid("group_id").notNull().references(() => groups.id),
+  hostUserId: uuid("host_user_id").notNull().references(() => users.id),
+  version: integer("version").notNull(),
+  draftHash: text("draft_hash").notNull(),
+  totalRupees: integer("total_rupees").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
+}, (table) => [
+  index("group_confirmations_group_idx").on(table.groupId),
+  check("group_confirmations_total_nonnegative", sql`${table.totalRupees} >= 0`),
+]);
+
 export const genieEvents = pgTable("genie_events", {
   id: uuid("id").primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id),

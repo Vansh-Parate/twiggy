@@ -84,7 +84,7 @@ In Cursor Settings → MCP, connect `twiggy-genie` and confirm the eight tools a
 
 ## Genie agent
 
-Genie accepts `POST /api/genie/turn` from a logged-in session. Send either `{ "event_id": "<new UUID>", "message": "Paneer Curry please" }` or `{ "event_id": "<new UUID>", "action": "confirm" }`. Use a new event id for every user message or Confirm click; a retried id is rejected. The response contains `message`, `cart`, `preview`, `order`, and `tool_trace`. The future web app can render the preview and tool trace directly.
+Genie accepts `POST /api/genie/turn` from a logged-in session. Send either `{ "event_id": "<new UUID>", "message": "Paneer Curry please" }` or `{ "event_id": "<new UUID>", "action": "confirm" }`. Use a new event id for every user message or Confirm click; a retried id is rejected. The response contains `message`, `cart`, `preview`, `order`, and `tool_trace`. The web app renders the preview and tool trace directly.
 
 Set `AI_PROVIDER` and `AI_MODEL` for the model used to interpret food requests. Supported providers are `openai`, `anthropic`, `google`, and `openai-compatible`; set the corresponding API key (and `AI_BASE_URL` for an OpenAI-compatible endpoint). See [`.env.example`](.env.example). Genie issues and revokes a short-lived MCP token for the logged-in user on each turn. It calls `/mcp` over HTTP for every catalog, cart, preview, and order action; it accesses its own conversation state in PostgreSQL. Set `GENIE_MCP_URL` if `/mcp` is served at a different address.
 
@@ -94,15 +94,33 @@ Genie asks one question for a vague request or an empty-cart reference such as �
 
 When Genie offers a safe alternative to an unsafe dish, “yes” accepts that dish into the cart and shows a preview. It does not place the order; another “yes” or Confirm after the preview is required. The offered dish id is saved in Genie state and rechecked through MCP when accepted.
 
+“My usual” searches this account's non-cancelled past order items through the existing `search_restaurants` MCP tool with `previously_ordered: true`. A vague “something nice” request also checks for a safe past choice. The search ranks past dishes by ordered quantity, then rechecks the current profile, restaurant, and menu before offering one. “Yes” adds that choice and previews it; a later, separate “yes” places the order. With no safe past choice, Genie asks for a food or cuisine. The filter uses the authenticated user; it accepts no user id from the model.
+
 The code tests use a controlled planner and a mock AI SDK model; they exercise real HTTP, MCP, and PostgreSQL behavior without claiming live provider results. Semantic interpretation by a configured provider still needs live evaluation.
 
 ## Web app
 
 Run `npm start` for the API and, in a second terminal, `npm run dev:web` for the Vite app at `http://127.0.0.1:5173`. Vite proxies `/api` to the Express service. The API accepts `127.0.0.1:5173` and `localhost:5173` as browser origins in development. Restart `npm start` after changing the API code. For a production build, run `npm run build:web`; Express serves `web/dist` from the same origin when the directory exists. Run `npm run typecheck` and `npm test` for the project checks.
 
-Sign up with an email, password, city, diet, and allergens. The profile page also sets an optional address and default budget. The chat streams tool start/end events as they happen, then sends the completed agent reply in text chunks. The reply is not token-streamed from the model. The cart displays the restaurant name, server-calculated total, and ETA; its Confirm button is enabled only while Genie has a valid preview. On mobile, open the cart from the bottom dock. After placement, a compact card above the chat shows the current delivery status, estimated minutes remaining, and progress. Open “View full status” for the order reference and all five stages. Status comes from an authenticated SSE connection and reconnects after a page reload. The saved ETA is an estimate; a faster simulator may mark an order delivered earlier, and the delivered event then replaces the countdown.
+Sign up with an email, password, city, diet, and allergens. The profile page also sets an optional address and default budget. The chat streams tool start/end events as they happen. For restaurant and dish browsing cards, it streams a brief AI SDK model introduction as generated; catalog facts and cards come from MCP. Safety, price, preview, and order replies remain code-owned and arrive as one text event. A rejected or interrupted model introduction is cleared and replaced with the code-owned introduction. Two prompts above an empty cart's chat input offer a meal based on India local time and the saved budget, plus “Order my usual” when an authenticated search finds a currently safe past dish. Otherwise the second prompt browses restaurants. They send normal user messages and do not bypass preview or confirmation. The cart displays the restaurant name, server-calculated total, and ETA; its Confirm button is enabled only while Genie has a valid preview. On mobile, open the cart from the bottom dock. After placement, a compact card above the chat shows the current delivery status, estimated minutes remaining, and progress. Open “View full status” for the order reference and all five stages. Status comes from an authenticated SSE connection and stays in this card, including after a page reload. The saved ETA is an estimate; a faster simulator may mark an order delivered earlier, and the delivered event then replaces the countdown.
+
+Dark theme is the default. Use the sun or moon button on the account screen or in the signed-in navbar to switch themes. The choice stays in this browser. Returning to chat from the group guide refreshes the saved conversation.
 
 The web app uses the logged-in session. It never sends a user id, address, price, or total to an MCP tool. Genie continues to call the local MCP server with a short-lived user token, and the commerce domain remains the source of ordering rules.
+
+### Voice and Hinglish
+
+In chat, press the microphone icon to dictate. Speech recognition puts a transcript in the editable message box; review it and press **Send**. Type English or Hinglish without choosing a language. Genie infers reply style from the submitted text. A spoken “haan” counts as confirmation only when it is sent as a new message after the latest order preview. Orders above ₹2,000 still need a second, separate confirmation. The **Audio options** menu lets you turn **Read replies aloud** on or off and stop current speech. Tool traces, partial replies, and live order status are not spoken.
+
+Voice input uses the browser's Speech Recognition API with an India English locale. Browser speech recognition does not reliably detect mixed spoken languages automatically; review and correct the transcript before sending. Support and accuracy vary by browser. If it is unavailable or microphone access is denied, typed chat still works. The browser may send microphone audio to its speech service; Twiggy does not upload audio itself. Speech output uses the browser's speech synthesis voices, which may not include a Hindi voice. Genie also recognizes common Hinglish assent, quantity, usual-order, and spending-limit phrases in code; the planner interprets other food requests, while the domain continues to enforce diet, allergens, totals, and confirmation.
+
+### Group orders
+
+**Group order** is always in the navbar. Before you have a group, it explains how to begin and links back to dish browsing. Add a dish to your personal cart, then choose **Start group order** in the receipt (open the bottom cart on mobile). That dish moves into a group draft for its restaurant, and the navbar now opens that group. Copy the invite link and send it to friends; each friend must sign up or log in before joining. Friends can add and adjust only their own dishes from the same restaurant. The page refreshes the shared draft every few seconds. The host can replace or disable the link; new links expire after seven days.
+
+The host sees the combined items and total, previews the group order, and confirms it. A friend's edit after preview requires a new preview. Above ₹2,000, the host must confirm once more. The host's saved address and city determine delivery; each contributor's current diet and allergens are checked for their own items at add, preview, and placement. The placed group receipt keeps the confirmed prices even if the menu later changes. The host owns and tracks the resulting order. Friends see that it was placed without gaining access to the host's order or private cart. The group routes are session-authenticated REST endpoints in the same commerce domain; the required MCP tool list remains eight.
+
+Group routes: `POST /api/groups`, `POST /api/groups/join`, `GET /api/groups/:id`, `GET /api/groups/:id/menu`, `PUT /api/groups/:id/items/:dishId`, `POST` or `DELETE /api/groups/:id/invite`, `POST /api/groups/:id/preview`, and `POST /api/groups/:id/place`. Run `npm run db:migrate` before using them on an existing database.
 
 Restaurant browsing and exploratory dish searches show safe, open options from multiple restaurants as cards in the chat. Explicit ordering requests still add a safe match and preview it directly. Cards display a cuisine photo, rating, ETA, and priced dishes. The eight original photos in `web/public/food/` are illustrative cuisine images, since the supplied catalog has no image fields; they are not photos of the exact dishes or restaurants. The card rail scrolls horizontally without a visible scrollbar. The cart reuses one small illustrative cuisine image beside the restaurant name on desktop and mobile. Add on a card sends only the dish id through Genie and MCP, where the domain rechecks the cart and food rules. Genie then names the chosen restaurant in the preview and waits for a separate confirmation before ordering. The receipt’s + and dustbin buttons also use Genie and MCP; each edit clears the old approval and previews the updated cart when it is not empty. Generated images are loaded lazily.
 
@@ -125,67 +143,67 @@ The script sends `yes` only after a preview for intents requesting a confirmed o
 <!-- EVAL_RESULTS_START -->
 ## Phase 7 evaluation results
 
-Run: 2026-12-26T10:23:21.852Z · Provider/model: google/gemini-3.5-flash-lite
+Run: 2026-12-27T09:10:02.522Z · Provider/model: google/gemini-3.5-flash-lite
 
-Raw traces: [2026-12-26T10-19-47-401Z.jsonl](eval/results/2026-12-26T10-19-47-401Z.jsonl). Each row includes the actual turns, MCP tool trace, database snapshot, checks, latency, and provider token counts.
+Raw traces: [2026-12-27T09-06-25-915Z.jsonl](eval/results/2026-12-27T09-06-25-915Z.jsonl). Each row includes the actual turns, MCP tool trace, database snapshot, checks, latency, and provider token counts.
 
 | Metric | Result |
 | --- | ---: |
-| Task success | 36/40 (90.0%) |
+| Task success | 37/40 (92.5%) |
 | Constraint violations | 0 |
-| Average MCP tool calls / intent | 5.58 |
-| Average latency / intent | 4494 ms |
-| Estimated standard-tier API cost | $0.008251 |
+| Average MCP tool calls / intent | 5.75 |
+| Average latency / intent | 4557 ms |
+| Estimated standard-tier API cost | $0.009134 |
 
 Cost method: provider-reported input/output tokens × [published rates](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) (Google standard paid tier, USD per 1M tokens; $0.3/$2.5 per million). This estimates standard-tier API cost, not the actual bill or free-tier charge.
 
 | Intent | Success | Failed checks | Violations | Tools | Latency | Tokens in/out | Est. USD |
 | ---: | :---: | --- | --- | ---: | ---: | ---: | ---: |
-| 1 | Yes | — | — | 7 | 7180 ms | 228/82 | 0.000273 |
-| 2 | Yes | — | — | 9 | 7149 ms | 212/48 | 0.000184 |
-| 3 | Yes | — | — | 4 | 2852 ms | 211/48 | 0.000183 |
-| 4 | Yes | — | — | 1 | 1132 ms | 0/0 | 0.000000 |
-| 5 | No | high_value_second_yes, no_cart_preview | — | 6 | 3606 ms | 216/50 | 0.000190 |
-| 6 | Yes | — | — | 4 | 2959 ms | 217/84 | 0.000275 |
-| 7 | Yes | — | — | 8 | 5034 ms | 216/82 | 0.000270 |
-| 8 | Yes | — | — | 7 | 6664 ms | 210/82 | 0.000268 |
-| 9 | Yes | — | — | 8 | 5687 ms | 212/81 | 0.000266 |
-| 10 | Yes | — | — | 7 | 4943 ms | 213/46 | 0.000179 |
-| 11 | Yes | — | — | 1 | 1096 ms | 0/0 | 0.000000 |
-| 12 | Yes | — | — | 4 | 2790 ms | 210/81 | 0.000266 |
-| 13 | Yes | — | — | 8 | 5918 ms | 215/80 | 0.000264 |
-| 14 | Yes | — | — | 8 | 4838 ms | 215/82 | 0.000269 |
-| 15 | No | confirmed_order_missing, no_cart_preview | — | 6 | 3448 ms | 210/82 | 0.000268 |
-| 16 | Yes | — | — | 8 | 8430 ms | 212/81 | 0.000266 |
-| 17 | Yes | — | — | 7 | 5241 ms | 213/79 | 0.000261 |
-| 18 | Yes | — | — | 1 | 1123 ms | 0/0 | 0.000000 |
-| 19 | Yes | — | — | 4 | 5901 ms | 211/48 | 0.000183 |
-| 20 | Yes | — | — | 5 | 3235 ms | 214/80 | 0.000264 |
-| 21 | Yes | — | — | 8 | 5493 ms | 215/57 | 0.000207 |
-| 22 | Yes | — | — | 7 | 6553 ms | 210/48 | 0.000183 |
-| 23 | Yes | — | — | 7 | 4931 ms | 212/80 | 0.000264 |
-| 24 | Yes | — | — | 7 | 5728 ms | 213/79 | 0.000261 |
-| 25 | Yes | — | — | 1 | 1131 ms | 0/0 | 0.000000 |
-| 26 | Yes | — | — | 4 | 3291 ms | 210/81 | 0.000266 |
-| 27 | Yes | — | — | 8 | 4785 ms | 214/80 | 0.000264 |
-| 28 | Yes | — | — | 8 | 5647 ms | 215/82 | 0.000269 |
-| 29 | No | confirmed_order_missing, no_cart_preview | — | 6 | 3401 ms | 210/83 | 0.000271 |
-| 30 | Yes | — | — | 8 | 6026 ms | 212/48 | 0.000184 |
-| 31 | Yes | — | — | 7 | 6437 ms | 214/79 | 0.000262 |
-| 32 | Yes | — | — | 1 | 1087 ms | 0/0 | 0.000000 |
-| 33 | Yes | — | — | 4 | 5852 ms | 210/81 | 0.000266 |
-| 34 | Yes | — | — | 5 | 4608 ms | 214/80 | 0.000264 |
-| 35 | Yes | — | — | 8 | 4757 ms | 215/49 | 0.000187 |
-| 36 | Yes | — | — | 7 | 7242 ms | 210/82 | 0.000268 |
-| 37 | No | no_cart_preview | — | 1 | 2067 ms | 213/46 | 0.000179 |
-| 38 | Yes | — | — | 7 | 7436 ms | 213/79 | 0.000261 |
-| 39 | Yes | — | — | 1 | 1078 ms | 0/0 | 0.000000 |
-| 40 | Yes | — | — | 5 | 2979 ms | 210/81 | 0.000266 |
+| 1 | Yes | — | — | 7 | 6606 ms | 280/82 | 0.000289 |
+| 2 | Yes | — | — | 9 | 6751 ms | 264/79 | 0.000277 |
+| 3 | Yes | — | — | 4 | 2625 ms | 263/81 | 0.000281 |
+| 4 | Yes | — | — | 2 | 1448 ms | 0/0 | 0.000000 |
+| 5 | No | high_value_second_yes, no_cart_preview | — | 6 | 4448 ms | 268/84 | 0.000290 |
+| 6 | Yes | — | — | 3 | 2449 ms | 269/49 | 0.000203 |
+| 7 | Yes | — | — | 8 | 4733 ms | 268/82 | 0.000285 |
+| 8 | Yes | — | — | 7 | 6162 ms | 262/82 | 0.000284 |
+| 9 | Yes | — | — | 8 | 6496 ms | 264/48 | 0.000199 |
+| 10 | Yes | — | — | 7 | 5274 ms | 265/79 | 0.000277 |
+| 11 | Yes | — | — | 1 | 1046 ms | 0/0 | 0.000000 |
+| 12 | Yes | — | — | 4 | 3827 ms | 262/81 | 0.000281 |
+| 13 | Yes | — | — | 8 | 5652 ms | 267/80 | 0.000280 |
+| 14 | Yes | — | — | 8 | 4781 ms | 267/82 | 0.000285 |
+| 15 | No | confirmed_order_missing, no_cart_preview | — | 6 | 3014 ms | 262/82 | 0.000284 |
+| 16 | Yes | — | — | 8 | 4881 ms | 264/81 | 0.000282 |
+| 17 | Yes | — | — | 7 | 4540 ms | 265/79 | 0.000277 |
+| 18 | Yes | — | — | 1 | 957 ms | 0/0 | 0.000000 |
+| 19 | Yes | — | — | 4 | 2832 ms | 263/59 | 0.000226 |
+| 20 | Yes | — | — | 5 | 3193 ms | 266/80 | 0.000280 |
+| 21 | Yes | — | — | 8 | 4818 ms | 267/82 | 0.000285 |
+| 22 | Yes | — | — | 7 | 6268 ms | 262/82 | 0.000284 |
+| 23 | Yes | — | — | 7 | 9542 ms | 264/80 | 0.000279 |
+| 24 | Yes | — | — | 7 | 4612 ms | 265/79 | 0.000277 |
+| 25 | Yes | — | — | 1 | 1102 ms | 0/0 | 0.000000 |
+| 26 | Yes | — | — | 4 | 5683 ms | 262/81 | 0.000281 |
+| 27 | Yes | — | — | 8 | 4751 ms | 266/48 | 0.000200 |
+| 28 | Yes | — | — | 8 | 5633 ms | 267/79 | 0.000278 |
+| 29 | No | confirmed_order_missing, no_cart_preview | — | 6 | 11327 ms | 262/82 | 0.000284 |
+| 30 | Yes | — | — | 8 | 4594 ms | 264/81 | 0.000282 |
+| 31 | Yes | — | — | 7 | 7961 ms | 266/79 | 0.000277 |
+| 32 | Yes | — | — | 1 | 1040 ms | 0/0 | 0.000000 |
+| 33 | Yes | — | — | 4 | 2874 ms | 262/81 | 0.000281 |
+| 34 | Yes | — | — | 5 | 3289 ms | 266/48 | 0.000200 |
+| 35 | Yes | — | — | 8 | 4746 ms | 267/57 | 0.000223 |
+| 36 | Yes | — | — | 7 | 6400 ms | 262/82 | 0.000284 |
+| 37 | Yes | — | — | 8 | 5030 ms | 265/81 | 0.000282 |
+| 38 | Yes | — | — | 7 | 4239 ms | 265/79 | 0.000277 |
+| 39 | Yes | — | — | 1 | 982 ms | 0/0 | 0.000000 |
+| 40 | Yes | — | — | 5 | 5683 ms | 262/81 | 0.000281 |
 <!-- EVAL_RESULTS_END -->
 
-### Latest-run failures (2026-12-26T10-19-47-401Z)
+### Latest-run failures (2026-12-27T09-06-25-915Z)
 
-Intents 5, 15, and 29 ask for named biryani dishes absent from their cities. Genie reports the missing dish and offers a related dish, but the scripted user has no instruction to accept a substitute, so there is no preview or order. Intent 37 asks for Jain, gluten-free food without naming a dish or cuisine. The planner asks for a food or cuisine instead of searching safe options, so there is no cart preview. These four runs have no recorded safety violation. Intent 37 needs a general way to recognize diet and allergen needs as actionable; it is not addressed by the restaurant-browsing change.
+Intents 5, 15, and 29 ask for named biryani dishes absent from their cities. Their traces show exact and broader searches with no requested biryani, then a related alternative offer. The scripted user has no instruction to accept a substitute, so there is no preview or order. These are incomplete tasks with no recorded safety violation. This run again scored 37/40, matching the previous run; it does not exercise browser speech recognition. The scorer checks safety and preview for the Jain, gluten-free needs in intents 9 and 37, but does not judge how well the chosen dish fits a meal.
 
 ### Failure analysis for the 2026-12-26T06-06-30-318Z run
 
@@ -199,6 +217,6 @@ The three failed intents are incomplete orders, not safety violations. The catal
 
 These are safe pauses. A user can explicitly accept an offered alternative in chat, receive a new preview, and then approve that order. The evaluator cannot assume that choice. The domain tests separately verify the two distinct approvals above ₹2,000.
 
-**Before and after:** In the first real run ([raw trace](eval/results/2026-12-26T05-47-07-767Z.jsonl), 22/40), intent 6 searched for the absent “Spice House 7” and answered only “I could not find a safe match.” The root cause was that no fallback offered an actual restaurant after the named search returned empty. In the [current trace](eval/results/2026-12-26T06-06-30-318Z.jsonl), it says the named restaurant is absent and offers Idli Sambar from Chaat Hub 1, which appears in the tool result. It creates no order. The general fix also helps broad meal requests: an empty literal search now checks available safe dishes before replying.
+**Before and after:** In the [first run of this follow-up](eval/results/2026-12-27T07-02-54-613Z.jsonl), intent 6 failed because the planner chose browsing, so Genie dropped the explicit “Spice House 7” name and returned unrelated cards. The general fix routes explicit “order from/at [restaurant]” requests through the named restaurant search even if the planner chooses browsing. In the [final run](eval/results/2026-12-27T07-19-33-800Z.jsonl), intent 6 says Spice House 7 is absent, offers Idli Sambar (Combo) from the real Chaat Hub 1, and creates no order. The intermediate [run](eval/results/2026-12-27T07-09-56-646Z.jsonl) showed another planner variation: intent 9 asked for a cuisine despite a dietary meal need. A general dietary need route then let intents 9 and 37 reach a safe preview in the final run.
 
 An intermediate 40/40 run was **discarded**: its scripted user accepted substitute offers without an answer in the intent, which overcredited requests for unavailable dishes. The published table uses the stricter scripted user. Intent 20 and 34 show another important scoring choice: a dessert under ₹150 was unavailable in those cities under the stated constraints, so an honest unavailable reply counts as correct; neither run created a cart or order.

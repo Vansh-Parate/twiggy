@@ -1,7 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, city, diet, logIn, signUp, type Profile } from "./api.js";
+import { ChoiceSelect } from "./ChoiceSelect.js";
+import { ThemeToggle } from "./ThemeToggle.js";
 
-export function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<void> }) {
+const dietOptions = [
+  { value: "nonveg", label: "No restriction" }, { value: "veg", label: "Vegetarian" },
+  { value: "eggetarian", label: "Eggetarian" }, { value: "jain", label: "Jain" },
+];
+
+export function AuthPage({ onAuthenticated, theme = "dark", onThemeToggle = () => {} }: {
+  onAuthenticated: () => Promise<void>; theme?: "light" | "dark"; onThemeToggle?: () => void;
+}) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -39,6 +48,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<v
   }
 
   return <main className="auth-layout">
+    <div className="auth-theme"><ThemeToggle theme={theme} onToggle={onThemeToggle} /></div>
     <div className="auth-intro">
       <div className="wordmark"><span className="brand-mark">t</span> twiggy</div>
       <p className="eyebrow">GOOD FOOD, SIMPLY ORDERED</p>
@@ -65,15 +75,15 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: () => Promise<v
           onChange={(event) => { setPassword(event.target.value); clearField("password"); }} />
           {fieldErrors.password && <span id="password-error" className="field-error">{fieldErrors.password}</span>}</label>
         {mode === "signup" && <div className="signup-details">
-          <label>Delivery city<select value={selectedCity} aria-invalid={Boolean(fieldErrors["profile.city"])}
-            onChange={(event) => { setCity(city.parse(event.target.value)); clearField("profile.city"); }}>
-            {city.options.map((value) => <option key={value}>{value}</option>)}
-          </select>{fieldErrors["profile.city"] && <span className="field-error">{fieldErrors["profile.city"]}</span>}</label>
-          <label>Diet<select value={selectedDiet} aria-invalid={Boolean(fieldErrors["profile.diet"])}
-            onChange={(event) => { setDiet(diet.parse(event.target.value)); clearField("profile.diet"); }}>
-            <option value="nonveg">No restriction</option><option value="veg">Vegetarian</option>
-            <option value="eggetarian">Eggetarian</option><option value="jain">Jain</option>
-          </select>{fieldErrors["profile.diet"] && <span className="field-error">{fieldErrors["profile.diet"]}</span>}</label>
+          <div><ChoiceSelect label="Delivery city" value={selectedCity}
+            options={city.options.map((value) => ({ value, label: value }))}
+            invalid={Boolean(fieldErrors["profile.city"])}
+            onChange={(value) => { setCity(city.parse(value)); clearField("profile.city"); }} />
+            {fieldErrors["profile.city"] && <span className="field-error">{fieldErrors["profile.city"]}</span>}</div>
+          <div><ChoiceSelect label="Diet" value={selectedDiet} options={dietOptions}
+            invalid={Boolean(fieldErrors["profile.diet"])}
+            onChange={(value) => { setDiet(diet.parse(value)); clearField("profile.diet"); }} />
+            {fieldErrors["profile.diet"] && <span className="field-error">{fieldErrors["profile.diet"]}</span>}</div>
           <label>Allergies <span className="optional">optional</span>
             <input value={allergens} placeholder="e.g. peanut, dairy"
               aria-invalid={Boolean(fieldErrors["profile.allergens"])}

@@ -6,7 +6,7 @@ import { createIdentityService, IdentityError } from "./domain/identity.js";
 import { mountMcp } from "./mcp.js";
 import { createGenieService, GenieError } from "./genie/service.js";
 import { ModelConfigurationError } from "./genie/model.js";
-import type { Planner } from "./genie/model.js";
+import type { Narrator, Planner } from "./genie/model.js";
 
 const sessionCookie = "twiggy_session";
 
@@ -15,6 +15,7 @@ const searchQuerySchema = z.object({
   dish_name: z.string().optional(),
   restaurant_name: z.string().optional(),
   show_unsafe: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  previously_ordered: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   veg_type: z.enum(["veg", "egg", "nonveg"]).optional(),
   max_price: z.coerce.number().int().positive().optional(),
   min_rating: z.coerce.number().min(0).max(5).optional(),
@@ -33,6 +34,7 @@ const placeSchema = z.object({
   confirmation_id: z.uuid(),
   confirm_high_value: z.boolean().optional(),
 });
+const groupItemSchema = z.object({ quantity: z.number().int().min(0).max(50) });
 
 function cookieValue(header: string | undefined, name: string) {
   const part = header?.split(";").map((value) => value.trim())
@@ -40,7 +42,9 @@ function cookieValue(header: string | undefined, name: string) {
   return part ? decodeURIComponent(part.slice(name.length + 1)) : null;
 }
 
-export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?: Planner } = {}) {
+export function createApp(pool: Pool, options: {
+  mcpUrl?: () => string; planner?: Planner; narrator?: Narrator | null;
+} = {}) {
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
   const cookieOptions = {
@@ -157,10 +161,7 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
       const result = await genie.turn(res.locals.userId, req.body, (progress) => {
         send(progress.type, progress);
       });
-      for (const chunk of result.message.match(/[\s\S]{1,36}/g) ?? [result.message]) {
-        send("text_delta", { text: chunk });
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
+      if (!result.streamed_message) send("text_delta", { text: result.message });
       send("state", { cart: result.cart, preview: result.preview, order: result.order,
         recommendations: result.recommendations });
       send("done", {});
@@ -191,6 +192,7 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
       dishName: query.dish_name,
       restaurantName: query.restaurant_name,
       showUnsafe: query.show_unsafe,
+      previouslyOrdered: query.previously_ordered,
       vegType: query.veg_type,
       maxPriceRupees: query.max_price,
       minRating: query.min_rating,
@@ -286,6 +288,42 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
     res.json(await commerce.cancelOrder(res.locals.userId, req.params.id as string));
   });
 
+  app.post("/api/groups", requireUser, requireSession, async (_req, res) => {
+    res.status(201).json(await commerce.createGroup(res.locals.userId));
+  });
+  app.post("/api/groups/join", requireUser, requireSession, async (req, res) => {
+    const body = z.object({ invite_token: z.string() }).parse(req.body);
+    res.json(await commerce.joinGroup(res.locals.userId, body.invite_token));
+  });
+  app.get("/api/groups/:id", requireUser, requireSession, async (req, res) => {
+    res.json(await commerce.viewGroup(res.locals.userId, z.uuid().parse(req.params.id)));
+  });
+  app.get("/api/groups/:id/menu", requireUser, requireSession, async (req, res) => {
+    res.json(await commerce.groupMenu(res.locals.userId, z.uuid().parse(req.params.id)));
+  });
+  app.put("/api/groups/:id/items/:dishId", requireUser, requireSession, async (req, res) => {
+    const body = groupItemSchema.parse(req.body);
+    res.json(await commerce.setGroupItem(res.locals.userId, z.uuid().parse(req.params.id),
+      req.params.dishId as string, body.quantity));
+  });
+  app.post("/api/groups/:id/invite", requireUser, requireSession, async (req, res) => {
+    res.json(await commerce.rotateGroupInvite(res.locals.userId, z.uuid().parse(req.params.id)));
+  });
+  app.delete("/api/groups/:id/invite", requireUser, requireSession, async (req, res) => {
+    res.json(await commerce.revokeGroupInvite(res.locals.userId, z.uuid().parse(req.params.id)));
+  });
+  app.post("/api/groups/:id/preview", requireUser, requireSession, async (req, res) => {
+    const body = previewSchema.parse(req.body);
+    res.json(await commerce.previewGroup(res.locals.userId, z.uuid().parse(req.params.id),
+      { maxTotal: body.max_total }));
+  });
+  app.post("/api/groups/:id/place", requireUser, requireSession, async (req, res) => {
+    const body = placeSchema.parse(req.body);
+    res.status(201).json(await commerce.placeGroup(res.locals.userId, z.uuid().parse(req.params.id), {
+      confirmationId: body.confirmation_id, confirmHighValue: body.confirm_high_value,
+    }));
+  });
+
   const errors: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
     if (error instanceof ZodError) {
       res.status(400).json({ error: { code: "INVALID_INPUT", message: "Invalid input" } });
@@ -316,6 +354,8 @@ export function createApp(pool: Pool, options: { mcpUrl?: () => string; planner?
     }
     if (error instanceof DomainError) {
       const status = error.code.endsWith("_NOT_FOUND") ? 404
+        : error.code === "INVITE_INVALID" ? 404
+          : error.code === "GROUP_NOT_HOST" ? 403
         : error.code === "INVALID_INPUT" ? 400
           : error.code === "CONFIRMATION_EXPIRED" ? 410
             : 409;

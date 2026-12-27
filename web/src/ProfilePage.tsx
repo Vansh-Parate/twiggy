@@ -1,5 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { city, diet, saveProfile, type Profile } from "./api.js";
+import { ArrowLeft } from "lucide-react";
+import { ChoiceSelect } from "./ChoiceSelect.js";
+
+const dietOptions = [
+  { value: "nonveg", label: "No restriction" }, { value: "veg", label: "Vegetarian" },
+  { value: "eggetarian", label: "Eggetarian" }, { value: "jain", label: "Jain" },
+];
 
 export function ProfilePage({ profile, onSaved, onBack, onLogout }: {
   profile: Profile; onSaved: (profile: Profile) => void; onBack: () => void; onLogout: () => void;
@@ -34,18 +41,16 @@ export function ProfilePage({ profile, onSaved, onBack, onLogout }: {
   }
 
   return <main className="profile-page">
-    <button type="button" className="text-button back-button" onClick={onBack}>← Back to chat</button>
+    <button type="button" className="text-button back-button" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> Back to chat</button>
     <div className="page-heading"><p className="eyebrow">YOUR DETAILS</p><h1>Profile</h1>
       <p>Your preferences guide every search and cart check.</p></div>
     <form className="profile-form" onSubmit={(event) => void submit(event)}>
       <div className="form-row">
-        <label>Delivery city<select value={selectedCity} onChange={(event) => setCity(city.parse(event.target.value))}>
-          {city.options.map((value) => <option key={value}>{value}</option>)}
-        </select></label>
-        <label>Diet<select value={selectedDiet} onChange={(event) => setDiet(diet.parse(event.target.value))}>
-          <option value="nonveg">No restriction</option><option value="veg">Vegetarian</option>
-          <option value="eggetarian">Eggetarian</option><option value="jain">Jain</option>
-        </select></label>
+        <ChoiceSelect label="Delivery city" value={selectedCity}
+          options={city.options.map((value) => ({ value, label: value }))}
+          onChange={(value) => setCity(city.parse(value))} />
+        <ChoiceSelect label="Diet" value={selectedDiet} options={dietOptions}
+          onChange={(value) => setDiet(diet.parse(value))} />
       </div>
       <label>Delivery address <span className="optional">optional</span>
         <input value={address} placeholder="Flat, street, landmark" autoComplete="street-address"
