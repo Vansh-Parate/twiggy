@@ -296,6 +296,47 @@ it("shows illustrative restaurant imagery and lets the user add a listed dish", 
   expect(onAdd).toHaveBeenCalledWith(dish);
 });
 
+it("shows an illustrative photo for a direct order preview and keeps the mobile cart in the chat layout", async () => {
+  const cart = { restaurantName: "Dosa Cafe 8", restaurantCuisine: "South Indian",
+    items: [{ dishId: "D0010", name: "Chicken Kathi Roll (Combo)", quantity: 1,
+      unitPriceRupees: 171, lineTotalRupees: 171 }], totalRupees: 171, etaMinutes: 30 };
+  const state = { history: [], pending_preview: false, preview_total_rupees: null,
+    preview_expires_at: null, needs_second_yes: false, last_order_id: null };
+  const preview = { confirmation_id: "12345678-aaaa-4aaa-aaaa-aaaaaaaaaaaa",
+    total_rupees: 171, expires_at: new Date(Date.now() + 600_000).toISOString(),
+    items: [{ name: cart.items[0]!.name, quantity: 1 }], destination_city: "Mumbai",
+    delivery_address: null };
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async (path: string) => {
+    if (path === "/api/cart") return { ok: true, json: async () => cart };
+    if (path === "/api/genie/state") return { ok: true, json: async () => state };
+    if (path === "/api/search?previously_ordered=true") return { ok: true, json: async () => [] };
+    if (path === "/api/genie/stream") return { ok: true, body: new ReadableStream({ start(controller) {
+      controller.enqueue(new TextEncoder().encode(`event: text_delta\ndata: {"text":"Preview ready"}\n\n`));
+      controller.enqueue(new TextEncoder().encode(`event: state\ndata: ${JSON.stringify({ cart: null,
+        preview, order: null, recommendations: [] })}\n\n`));
+      controller.enqueue(new TextEncoder().encode("event: done\ndata: {}\n\n"));
+      controller.close();
+    } }) };
+    throw new Error(`Unexpected request: ${path}`);
+  }));
+  try {
+    const view = render(<ChatPage profile={{ city: "Mumbai", diet: "nonveg", allergens: [],
+      address: null, defaultBudgetRupees: 500 }} initialCart={cart} initialState={state}
+      onGroupCreated={() => {}} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Genie" }),
+      { target: { value: "Find a quick dinner under ₹500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("img", { name: "Illustrative South Indian food" }))
+      .toHaveProperty("src", expect.stringContaining("/food/south-indian.jpg"));
+    expect(screen.getByText("Illustrative cuisine photo")).toBeTruthy();
+    const dock = view.container.querySelector(".mobile-cart-dock");
+    const composer = view.container.querySelector(".composer");
+    expect(view.container.querySelector(".chat-panel")?.contains(dock)).toBe(true);
+    if (!dock || !composer) throw new Error("Cart dock or composer is missing");
+    expect(dock.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("shows a host's invite and requires another click above ₹2,000", async () => {
   const id = "12345678-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
   const confirmationId = "12345678-bbbb-4bbb-bbbb-bbbbbbbbbbbb";

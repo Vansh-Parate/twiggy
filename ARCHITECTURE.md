@@ -266,3 +266,12 @@
 - **What:** Add the configured Genie MCP host and Vercel deployment hosts to the MCP host allowlist, while preserving the bearer-token check. Prefer an explicit public `GENIE_MCP_URL` when a generated deployment URL has Vercel protection.
 - **Why:** The hosted Genie calls its own `/mcp` endpoint over HTTPS; allowing only localhost rejected the call before any commerce tool ran. Deployment protection can also reject server-to-server fetches before Express sees them.
 - **Rejected:** Removing MCP host validation or bypassing MCP with a direct database call from Genie.
+
+## Mobile receipt and preview imagery
+
+- **What:** Render the mobile cart dock inside the chat panel before the composer, while keeping the desktop receipt in the workspace sidebar. Let the conversation be the flexible scroll area.
+- **Why:** A fixed bottom offset cannot track the changing height of prompts, composer, speech controls, and mobile safe areas; normal layout keeps the dock and composer separate at each viewport height.
+- **Rejected:** Increasing the fixed offset for one phone size or adding JavaScript measurements for a simple layout relationship.
+- **What:** Show a compact illustrative cuisine image beside a direct order preview using the refreshed cart's restaurant cuisine and items. Browse replies continue to show the larger restaurant cards.
+- **Why:** Direct ordering skips the browse-card response, so it previously showed no image in chat even though the receipt had a thumbnail. The photo remains clearly labelled as illustrative and no image source is taken from untrusted menu text.
+- **Rejected:** Pretending a cuisine image depicts the exact dish or adding a photo URL to model tool output.

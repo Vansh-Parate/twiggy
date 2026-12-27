@@ -59,14 +59,19 @@ function Receipt({ cart, pending, needsSecondYes, busy, onConfirm, onChangeItem,
   </div>;
 }
 
-export function CartReceipt(props: {
+type CartReceiptProps = {
   cart: Cart; pending: boolean; needsSecondYes: boolean; busy: boolean; onConfirm: () => void;
   onChangeItem: (item: CartItem, change: Change) => void; onStartGroup: () => void;
-}) {
+};
+
+export function DesktopCartReceipt(props: CartReceiptProps) {
+  return <aside className="desktop-receipt" aria-label="Cart receipt"><Receipt {...props} /></aside>;
+}
+
+export function MobileCartReceipt(props: CartReceiptProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const count = props.cart.items.reduce((sum, item) => sum + item.quantity, 0);
   return <>
-    <aside className="desktop-receipt" aria-label="Cart receipt"><Receipt {...props} /></aside>
     <button type="button" className="mobile-cart-dock" onClick={() => dialog.current?.showModal()}
       aria-label={`Open cart, ${count} items, ${money(props.cart.totalRupees)}`}>
       <span><strong>Cart</strong><small>{count} {count === 1 ? "item" : "items"}</small></span>
@@ -82,4 +87,8 @@ export function CartReceipt(props: {
       </div>
     </dialog>
   </>;
+}
+
+export function CartReceipt(props: CartReceiptProps) {
+  return <><DesktopCartReceipt {...props} /><MobileCartReceipt {...props} /></>;
 }

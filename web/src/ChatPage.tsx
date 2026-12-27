@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Mic, Square, Volume2, VolumeX } from "lucide-react";
-import { CartReceipt } from "./CartReceipt.js";
+import { DesktopCartReceipt, MobileCartReceipt } from "./CartReceipt.js";
 import { OrderTracking } from "./OrderTracking.js";
 import { RestaurantCards } from "./RestaurantCards.js";
+import { foodPhoto } from "./foodPhotos.js";
 import {
   createGroup, getCart, getGenieState, hasSafePastOrder, statusSchema, streamTurn,
   type Cart, type GenieState, type OrderStatus, type Profile, type Recommendation, type ToolTrace,
@@ -11,7 +12,7 @@ import {
 
 type TraceRow = ToolTrace & { running?: boolean };
 type Message = { id: string; role: "user" | "assistant"; text: string;
-  trace: TraceRow[]; recommendations: Recommendation[] };
+  trace: TraceRow[]; recommendations: Recommendation[]; previewCart?: Cart };
 type Recognition = { lang: string; interimResults: boolean; maxAlternatives: number;
   onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
@@ -198,7 +199,12 @@ export function ChatPage({ profile, initialCart, initialState, onGroupCreated }:
               estimatedDeliveryAt: event.data.order.estimated_delivery_at, events: [] });
             void hasSafePastOrder().then(setHasUsual).catch(() => {});
           }
-          void getCart().then(setCart).catch(() => {});
+          void getCart().then((freshCart) => {
+            setCart(freshCart);
+            if (event.data.preview && freshCart.items.length > 0) {
+              updateAssistant(assistantId, (message) => ({ ...message, previewCart: freshCart }));
+            }
+          }).catch(() => {});
         }
       });
       if (readReplies) speak(completedText);
@@ -264,6 +270,15 @@ export function ChatPage({ profile, initialCart, initialState, onGroupCreated }:
           {message.trace.length > 0 && <ToolRows rows={message.trace} />}
           {message.text ? <p className="message-text">{message.text}</p>
             : <p className="message-waiting">{busy ? "Working on your order…" : "Reply unavailable."}</p>}
+          {message.previewCart && <div className="preview-photo-card">
+            {foodPhoto(message.previewCart.restaurantCuisine) && <img
+              src={foodPhoto(message.previewCart.restaurantCuisine)!}
+              alt={`Illustrative ${message.previewCart.restaurantCuisine} food`}
+              loading="lazy" width="84" height="84" />}
+            <div><strong>{message.previewCart.restaurantName}</strong>
+              <span>{message.previewCart.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}</span>
+              <small>Illustrative cuisine photo</small></div>
+          </div>}
           {message.recommendations.length > 0 && <RestaurantCards restaurants={message.recommendations}
             busy={busy} onAdd={(dish) => void runTurn({ event_id: crypto.randomUUID(),
               action: "add_dish", dish_id: dish.id }, `Add ${dish.name}`)} />}
@@ -280,6 +295,12 @@ export function ChatPage({ profile, initialCart, initialState, onGroupCreated }:
           {hasUsual ? "Order my usual" : "Browse restaurants"}
         </button>
       </div>}
+      <MobileCartReceipt cart={cart} pending={pending} needsSecondYes={needsSecondYes} busy={busy}
+        onConfirm={() => void runTurn({ event_id: crypto.randomUUID(), action: "confirm" }, "Confirm order")}
+        onStartGroup={() => void startGroup()}
+        onChangeItem={(item, change) => void runTurn({ event_id: crypto.randomUUID(),
+          action: "cart_item", dish_id: item.dishId, change },
+          `${change === "increase" ? "Add one more" : "Remove"} ${item.name}`)} />
       <form className="composer" onSubmit={submit}>
         <label htmlFor="chat-input" className="sr-only">Message Genie</label>
         <textarea id="chat-input" rows={1} value={draft} onChange={(event) => setDraft(event.target.value)}
@@ -322,7 +343,7 @@ export function ChatPage({ profile, initialCart, initialState, onGroupCreated }:
         ? "Voice stays editable until Send. Your browser may process speech on its servers."
         : "Voice input is unavailable here; type your order instead.")}</p>
     </section>
-    <CartReceipt cart={cart} pending={pending} needsSecondYes={needsSecondYes} busy={busy}
+    <DesktopCartReceipt cart={cart} pending={pending} needsSecondYes={needsSecondYes} busy={busy}
       onConfirm={() => void runTurn({ event_id: crypto.randomUUID(), action: "confirm" }, "Confirm order")}
       onStartGroup={() => void startGroup()}
       onChangeItem={(item, change) => void runTurn({ event_id: crypto.randomUUID(),
