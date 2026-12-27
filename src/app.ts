@@ -170,7 +170,7 @@ export function createApp(pool: Pool, options: {
         : error instanceof GenieError ? error.code
         : error instanceof ZodError ? "INVALID_INPUT" : "INTERNAL_ERROR";
       const message = error instanceof ModelConfigurationError || error instanceof GenieError
-        ? error.message : "The response could not complete. Check the API terminal for details.";
+        ? error.message : "The response could not complete. Check the API logs for details.";
       if (code === "INTERNAL_ERROR") {
         console.error("Genie turn failed", error instanceof Error ? error.name : "UnknownError",
           (error as { statusCode?: number }).statusCode ?? "");

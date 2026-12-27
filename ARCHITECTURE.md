@@ -263,3 +263,6 @@
 - **What:** Reconcile due order transitions from PostgreSQL on order requests and during order SSE polling. Keep the existing interval simulator for the local long-running server.
 - **Why:** A Function instance cannot own a reliable permanent timer. Saved timestamps make the next request catch up after idle time, and database polling lets an SSE connection see changes made by another instance.
 - **Rejected:** Starting the local simulator in a Vercel Function or relying on an in-memory event emitter across Function instances.
+- **What:** Add the configured Genie MCP host and Vercel deployment hosts to the MCP host allowlist, while preserving the bearer-token check. Prefer an explicit public `GENIE_MCP_URL` when a generated deployment URL has Vercel protection.
+- **Why:** The hosted Genie calls its own `/mcp` endpoint over HTTPS; allowing only localhost rejected the call before any commerce tool ran. Deployment protection can also reject server-to-server fetches before Express sees them.
+- **Rejected:** Removing MCP host validation or bypassing MCP with a direct database call from Genie.

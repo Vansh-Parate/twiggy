@@ -359,12 +359,17 @@ export function createTwiggyMcpServer(commerce: Commerce, userId: string) {
 }
 
 export function mountMcp(app: Express, commerce: Commerce, identity: Identity) {
+  const configuredMcpHost = process.env.GENIE_MCP_URL
+    ? new URL(process.env.GENIE_MCP_URL).hostname : null;
   const allowedHosts = [
     "localhost",
     "127.0.0.1",
     "[::1]",
+    process.env.VERCEL_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    configuredMcpHost,
     ...(process.env.MCP_ALLOWED_HOSTS?.split(",").map((host) => host.trim()).filter(Boolean) ?? []),
-  ];
+  ].filter((host): host is string => Boolean(host));
   const allowedOrigins = [
     ...allowedHosts,
     ...(process.env.WEB_ORIGIN ? [new URL(process.env.WEB_ORIGIN).hostname] : []),
