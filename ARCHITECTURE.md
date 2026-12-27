@@ -275,3 +275,15 @@
 - **What:** Show a compact illustrative cuisine image beside a direct order preview using the refreshed cart's restaurant cuisine and items. Browse replies continue to show the larger restaurant cards.
 - **Why:** Direct ordering skips the browse-card response, so it previously showed no image in chat even though the receipt had a thumbnail. The photo remains clearly labelled as illustrative and no image source is taken from untrusted menu text.
 - **Rejected:** Pretending a cuisine image depicts the exact dish or adding a photo URL to model tool output.
+
+## Compact mobile account form and group controls
+
+- **What:** Put the account theme toggle in the same header row as the wordmark. On mobile, reduce form spacing, keep city and diet in a two-column row, and hide the large introduction while signing up.
+- **Why:** The previous absolute theme position drifted from the card, and the full introduction plus loose form spacing forced a normal phone viewport to scroll before reaching Create account. Errors may still expand the form when the user needs to read them.
+- **Rejected:** Fixing the toggle with another pixel offset, hiding required profile fields, or shrinking input and button targets below a useful touch size.
+- **What:** Align group item quantity buttons to the right beneath the line price and center their icons with CSS grid in equal-size touch targets.
+- **Why:** The controls previously stretched across a full row while sitting at its left edge, which made them look detached from the item price and left the glyphs visually uneven.
+- **Rejected:** Using text glyphs in place of the existing Lucide icons or absolute positioning inside each item row.
+- **What:** Apply a compact signup card layout on desktop too, with city and diet sharing a row and shorter card, field, and section spacing. Keep the desktop introduction visible.
+- **Why:** The signup form previously stacked every field with generous spacing, which could push the submit button below the fold at ordinary laptop heights.
+- **Rejected:** Removing required fields or hiding the desktop introduction to solve a form spacing problem.

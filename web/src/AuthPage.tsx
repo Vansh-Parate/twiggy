@@ -47,10 +47,10 @@ export function AuthPage({ onAuthenticated, theme = "dark", onThemeToggle = () =
     }
   }
 
-  return <main className="auth-layout">
-    <div className="auth-theme"><ThemeToggle theme={theme} onToggle={onThemeToggle} /></div>
+  return <main className={`auth-layout ${mode === "signup" ? "auth-signup" : ""}`}>
     <div className="auth-intro">
-      <div className="wordmark"><span className="brand-mark">t</span> twiggy</div>
+      <div className="auth-topline"><div className="wordmark"><span className="brand-mark">t</span> twiggy</div>
+        <ThemeToggle theme={theme} onToggle={onThemeToggle} /></div>
       <p className="eyebrow">GOOD FOOD, SIMPLY ORDERED</p>
       <h1>Your next meal starts here.</h1>
       <p>Tell Genie what you feel like eating. Your diet, allergies, and budget stay part of every order.</p>
