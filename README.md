@@ -4,7 +4,7 @@
 
 ## Launch video
 
-<video src="https://cdn.jsdelivr.net/gh/Vansh-Parate/twiggy@main/twiggy-hook/out/hook.mp4" controls preload="metadata" width="800"></video>
+[![Animated launch video preview](twiggy-hook/out/hook-preview.gif)](twiggy-hook/out/hook.mp4)
 
 [Download the MP4](twiggy-hook/out/hook.mp4).
 

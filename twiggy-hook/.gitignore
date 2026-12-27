@@ -1,5 +1,6 @@
 node_modules/
 out/*
 !out/hook.mp4
+!out/hook-preview.gif
 public/
 src/brand.json

@@ -302,6 +302,6 @@
 
 ## README launch video
 
-- **What:** Embed the rendered MP4 in the root README with an HTML video player, a download link, and a raw GitHub URL. Allow only `twiggy-hook/out/hook.mp4` through the film workspace's ignore rules.
-- **Why:** The README can play the video inline on GitHub while the MP4 remains versionable; other generated output and brand captures stay ignored.
-- **Rejected:** Depending on a third-party video host or exposing the rest of the generated film workspace and authenticated captures.
+- **What:** Show a looping GIF preview in the root README, linked to the committed MP4. Allow only the MP4 and preview GIF through the film workspace's ignore rules.
+- **Why:** GitHub removes HTML `<video>` elements from repository README rendering, while Markdown image syntax displays animated GIFs inline. The MP4 remains available to download; the preview is silent.
+- **Rejected:** An HTML video player, which GitHub does not render in repository README files, and a still poster, which would not show the clip's motion.
