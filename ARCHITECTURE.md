@@ -254,3 +254,12 @@
 - **What:** Remove five superseded December 26 raw traces, retain the latest run and three before/after evidence traces, and ignore editor/OS clutter, logs, and TypeScript build metadata. Keep the provided dataset, migrations, tests, and illustrative web assets.
 - **Why:** The submitted repository stays smaller while every README result and root-cause link still has its underlying trace. `.gitignore` prevents new temporary files; tracked historical traces required explicit removal.
 - **Rejected:** Ignoring all evaluation traces, which would leave future README links pointing at uncommitted files, and deleting any supplied dataset or migration files.
+
+## Vercel deployment
+
+- **What:** Build the React app as static files and export the existing Express application from one Vercel Function. Route `/api/*` and `/mcp` to that Function, keeping web requests on one origin. Genie uses the deployment URL for its HTTP MCP calls.
+- **Why:** The existing REST, MCP, and Genie adapters still use the same commerce service, while Vercel can serve the Vite build and Express from one project.
+- **Rejected:** A second backend project with cross-origin session cookies, or a Genie shortcut around MCP. The local listener has a separate filename so Vercel does not detect it as the deployed Express entry.
+- **What:** Reconcile due order transitions from PostgreSQL on order requests and during order SSE polling. Keep the existing interval simulator for the local long-running server.
+- **Why:** A Function instance cannot own a reliable permanent timer. Saved timestamps make the next request catch up after idle time, and database polling lets an SSE connection see changes made by another instance.
+- **Rejected:** Starting the local simulator in a Vercel Function or relying on an in-memory event emitter across Function instances.

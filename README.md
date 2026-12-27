@@ -253,6 +253,14 @@ Intents **5, 15, and 29** ask for named biryanis absent from their cities. The [
 
 An intermediate **40/40 run was discarded** because its scripted user accepted substitutes without an answer in the intent. The published table uses the stricter script. For intents 20 and 34, no dessert under ₹150 was available in the specified cities; an honest unavailable reply counts as correct, and no cart or order was created.
 
+## Deploy on Vercel
+
+Import this repository as **one Vercel project**, with the repository root as its root directory. [`vercel.json`](vercel.json) builds `web/dist`, serves the Vite app, and sends `/api/*` and `/mcp` to the Express Function in [`api/index.ts`](api/index.ts). Do not set the project root to `web`.
+
+Before deploying, create a PostgreSQL database and run `npm run db:migrate` and `npm run db:seed` against its `DATABASE_URL` from a trusted terminal. In the Vercel project, set `DATABASE_URL`, `AI_PROVIDER`, `AI_MODEL`, and the provider key for Production and any Preview environment you use. `GENIE_MCP_URL` may be set to the deployment's full `https://.../mcp` URL; otherwise the Function uses `VERCEL_URL`. Do not commit `.env` or provider keys.
+
+The API entry exports Express without starting a listening process and trusts Vercel's forwarded HTTPS origin. Order transitions are reconciled from saved database timestamps when an order route is requested and while its SSE stream is open. This keeps tracking alive across Function instances and restarts. A closed browser does not itself trigger a status update; the next order request catches up. A Vercel Function can end a long SSE connection, so the browser's EventSource must reconnect. Deploy first, then verify signup, a Genie preview, MCP authentication, order placement, and live tracking on the deployment URL. These hosted checks have not been run in this repository.
+
 ## Project map
 
 Read these in order for a code walkthrough:

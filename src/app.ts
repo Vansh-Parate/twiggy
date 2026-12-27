@@ -267,6 +267,7 @@ export function createApp(pool: Pool, options: {
     publish(first);
     const refresh = async () => {
       try {
+        if (process.env.VERCEL) await commerce.advanceDueOrders();
         publish(await commerce.trackOrder(userId, orderId));
       } catch {
         send("error", { code: "TRACKING_UNAVAILABLE", message: "Order tracking is temporarily unavailable" });
